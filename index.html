@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Compare two short DNA sequences, explore their base counts and see exactly where they differ. Runs locally in your browser.">
+  <title>GeneCompare · DNA comparison</title>
+  <style>
+    :root {
+      --ink: #122f2f;
+      --muted: #506c6a;
+      --green: #006b58;
+      --line: #d5e1dc;
+      --paper: #f6f8f5;
+      --deep: #103737;
+      --mint: #adf3d6;
+      --orange: #ffb991;
+      --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--paper);
+      font: 16px/1.5 system-ui, sans-serif;
+    }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); letter-spacing: -.05em; line-height: 1.18; }
+    h2 { font-size: 1.2rem; letter-spacing: -.025em; line-height: 1.35; }
+    .wrap { width: min(1060px, 92%); margin: auto; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    header { background: white; border-bottom: 1px solid var(--line); }
+    header .wrap { height: 70px; }
+    .brand { display: flex; align-items: center; font-size: 21px; font-weight: 720; letter-spacing: -.045em; gap: 10px; }
+    .brand span span { color: var(--green); }
+    button {
+      background: transparent;
+      color: var(--green);
+      border: 0;
+      border-radius: 8px;
+      padding: 9px 10px;
+      font: 600 14px/1.35 system-ui, sans-serif;
+      cursor: pointer;
+      display: inline-flex;
+      gap: 7px;
+      align-items: center;
+      justify-content: center;
+    }
+    button:hover { background: #e2eee6; }
+    button:focus-visible, textarea:focus-visible, summary:focus-visible {
+      outline: 3px solid #00ac88; outline-offset: 3px;
+    }
+    button svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; fill: none; }
+    .outline { border: 1px solid #bbcec5; background: white; padding-inline: 14px; }
+    main { padding: 38px 0 32px; }
+    .intro { margin: 9px 0 22px; color: var(--muted); }
+    .actions { display: flex; align-items: center; gap: 4px; }
+    .title { flex-wrap: wrap; }
+    .inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .field, .sheet {
+      border-radius: 15px;
+      background: white;
+      border: 1px solid var(--line);
+    }
+    .field { padding: 17px 19px 18px; min-width: 0; }
+    label { font-weight: 650; font-size: 15px; }
+    .count { color: var(--muted); font: 13px var(--mono); }
+    textarea {
+      display: block;
+      resize: vertical;
+      border: 1px solid var(--line);
+      background: #f8faf8;
+      width: 100%;
+      color: var(--ink);
+      border-radius: 8px;
+      font: 600 17px/1.55 var(--mono);
+      letter-spacing: .075em;
+      padding: 11px 13px;
+      margin-top: 10px;
+      min-height: 78px;
+      overflow-wrap: anywhere;
+    }
+    textarea[aria-invalid="true"] { border-color: #b43a14; }
+    #message { color: var(--muted); padding: 20px 0 0; }
+    #message.error { color: #9a310b; }
+    .comparison { margin-top: 22px; background: var(--deep); border-radius: 17px; color: white; padding: 23px 26px; }
+    .comparison .row { flex-wrap: wrap; }
+    .export { color: #e3f6ef; border: 1px solid #527471; padding: 8px 12px; }
+    .export:hover { background: #29514e; }
+    .metrics { display: flex; gap: 38px; align-items: center; }
+    .metric { display: flex; gap: 9px; align-items: baseline; }
+    .metric span { color: #c4dbd6; font-size: 14px; }
+    .metric strong { font-size: 26px; line-height: 1.1; letter-spacing: -.03em; }
+    .metric:first-child strong { color: var(--mint); font-size: 34px; }
+    .metric:last-child strong { color: var(--orange); }
+    #map { margin: 19px 0 17px; border-top: 1px solid #345756; padding-top: 2px; }
+    .block { display: grid; gap: 4px; align-items: center; margin-top: 15px; }
+    .block b, .pos { font-family: var(--mono); text-align: center; }
+    .block b { font-size: 16px; color: #ddf5eb; border-radius: 6px; background: #275452; padding: 8px 0; }
+    .block .diff { color: #512308; background: var(--orange); }
+    .axis, .pos { color: #b5d3cc; font-size: 12px; }
+    .pos.changed { color: var(--orange); font-weight: bold; }
+    .axis { font-size: 13px; }
+    #changes { color: #d2e8e3; font-size: 14px; overflow-wrap: anywhere; }
+    #changes strong { color: var(--orange); margin-right: 8px; }
+    #places { font-family: var(--mono); }
+    .sheet { margin-top: 22px; padding: 21px 25px; }
+    .sheet p { margin-top: 15px; font-size: 14px; color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; text-align: right; font-size: 15px; margin-top: 12px; font-variant-numeric: tabular-nums; }
+    td, th { padding: 9px 5px; border-bottom: 1px solid #e2eae5; }
+    th { font-weight: 600; }
+    th:first-child { text-align: left; padding-left: 0; }
+    thead th { color: var(--muted); font-size: 13px; }
+    td:last-child { color: var(--green); font-weight: 700; }
+    .foot { margin-top: 20px; color: var(--muted); justify-content: center; font-size: 13px; gap: 7px; }
+    dialog { width: min(92%, 540px); padding: 25px; color: var(--ink); border: 0; border-radius: 16px; }
+    dialog::backdrop { background: #08242488; }
+    dialog p { margin-top: 14px; font-size: 15px; }
+    [hidden] { display: none !important; }
+    @media(max-width: 900px) {
+      .metrics { gap: 20px; }
+      .metric { flex-direction: column; gap: 3px; }
+      .metric strong, .metric:first-child strong { font-size: 24px; }
+    }
+    @media(max-width: 700px) {
+      main { padding-top: 24px; }
+      .title { gap: 13px; }
+      .intro { margin: 14px 0; font-size: 15px; }
+      .inputs { grid-template-columns: 1fr; gap: 10px; }
+      .field { padding: 11px 13px 13px; }
+      textarea { min-height: 52px; height: 56px; font-size: 16px; letter-spacing: .04em; padding: 11px 9px; margin-top: 6px; }
+      .sheet, .comparison { padding: 17px 14px; margin-top: 14px; }
+      .comparison { position: relative; padding-bottom: 64px; }
+      .export { position: absolute; bottom: 15px; left: 14px; }
+      .metrics { width: 100%; justify-content: space-between; gap: 6px; }
+      .metric span { font-size: 13px; }
+      .block { gap: 3px; }
+      .block b { font-size: 14px; padding: 5px 0; }
+      .pos { font-size: 11px; }
+      .axis { font-size: 12px; }
+      .brand { gap: 6px; font-size: 18px; }
+      header .wrap { height: 58px; }
+      header button { padding-inline: 1px; font-size: 13px; }
+      table { font-size: 13px; }
+      td, th { padding-inline: 2px; }
+      .foot { font-size: 12px; text-align: center; }
+    }
+    @media(max-width: 360px) {
+      .brand svg, header button svg { display: none; }
+      .metric strong, .metric:first-child strong { font-size: 21px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap row">
+      <div class="brand">
+        <svg aria-hidden="true" width="34" height="36" viewBox="0 0 36 36" fill="none" stroke-linecap="round" stroke-width="3.4">
+          <path d="M5 9h12m-9 6h12m-4 6h12m-8 6h11" stroke="#49b58e"/>
+          <path d="M5 3c0 20 26 10 26 30M31 3c0 20-26 10-26 30" stroke="#006b58"/>
+        </svg>
+        <span>Gene<span>Compare</span></span>
+      </div>
+      <button id="help"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v2"/></svg>How it works</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="row title">
+      <h1>Compare DNA sequences</h1>
+      <div class="actions">
+        <button id="clear">Clear</button>
+        <button id="example" class="outline">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 1 7"/></svg>
+          Load example
+        </button>
+      </div>
+    </div>
+    <p class="intro">Enter two equal-length sequences using A, C, G and T. Results update as you type.</p>
+    <noscript>Enable JavaScript in your browser to compare sequences.</noscript>
+    <div class="inputs">
+      <div class="field">
+        <div class="row"><label for="reference">Reference</label><span class="count" id="refCount"></span></div>
+        <textarea id="reference" rows="2" placeholder="Enter reference DNA" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-describedby="message"></textarea>
+      </div>
+      <div class="field">
+        <div class="row"><label for="sample">Sample</label><span class="count" id="sampleCount"></span></div>
+        <textarea id="sample" rows="2" placeholder="Enter sample DNA" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-describedby="message"></textarea>
+      </div>
+    </div>
+    <div role="status">
+      <p id="message" hidden></p>
+      <section class="comparison" id="comparison" aria-label="Comparison results" hidden>
+        <div class="row">
+          <div class="metrics">
+            <div class="metric"><strong id="identity"></strong><span>Identity</span></div>
+            <div class="metric"><strong id="matches"></strong><span id="matchLabel">Matches</span></div>
+            <div class="metric"><strong id="differences"></strong><span id="diffLabel">Differences</span></div>
+          </div>
+          <button class="export" id="download">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+            Export CSV
+          </button>
+        </div>
+        <div id="map" aria-hidden="true"></div>
+        <p id="changes"><strong id="key"></strong><span id="places"></span></p>
+      </section>
+    </div>
+    <section class="sheet" id="composition" hidden>
+      <h2>Base composition</h2>
+      <table aria-label="Counts and GC percentage">
+        <thead><tr><th scope="col">Sequence</th><th scope="col">A</th><th scope="col">C</th><th scope="col">G</th><th scope="col">T</th><th scope="col">GC %</th></tr></thead>
+        <tbody id="counts"></tbody>
+      </table>
+      <p id="insight"></p>
+    </section>
+    <div class="foot row">
+      <svg width="15" height="16" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
+        <rect x="4" y="9" width="12" height="9" rx="2"/><path d="M6 9V6a4 4 0 0 1 8 0v3M10 12v3"/>
+      </svg>
+      Analysis runs in this browser. The app sends no sequences to a server.
+    </div>
+  </main>
+  <dialog id="guide" aria-labelledby="guideHeading">
+    <div class="row"><h2 id="guideHeading">How it works</h2><form method="dialog"><button class="outline">Close</button></form></div>
+    <p>Use short strings of A (adenine), C (cytosine), G (guanine) and T (thymine). Spaces and line breaks are ignored. Each sequence can have up to 500 bases.</p>
+    <p><b>Identity</b> is the percentage of positions where both letters match. Counting starts at 1. An orange column marks a difference. For example, 6 A → G means the reference has A at position 6 and the sample has G.</p>
+    <p><b>GC content</b> is the number of G and C bases divided by the total number of bases, expressed as a percentage. Leave one field empty to explore a single sequence.</p>
+    <p><b>Try this.</b> Load the example, then change the sixth letter of the sample from G to A. See what happens to identity and GC content.</p>
+    <p>The two example sequences are synthetic. Use sequences with corresponding positions in the same orientation. This tool does no alignment and cannot identify insertions, deletions or health effects.</p>
+  </dialog>
+  <script>
+    // 1. Biological calculations. Both functions expect uppercase, validated DNA.
+    function composition(dna) {
+      const counts = { A: 0, C: 0, G: 0, T: 0 };
+      for (const base of dna) counts[base]++;
+      const gc = (counts.G + counts.C) / dna.length;
+      return { counts, gc };
+    }
+
+    function compare(reference, sample) {
+      const differences = [];
+      for (let i = 0; i < reference.length; i++) {
+        if (reference[i] !== sample[i]) {
+          // Arrays start at zero. We display the first base as position 1.
+          differences.push({ position: i + 1, from: reference[i], to: sample[i] });
+        }
+      }
+      const matches = reference.length - differences.length;
+      return { differences, matches, identity: matches / reference.length };
+    }
+
+    // 2. Read user input. Ignore whitespace, but never drop unknown symbols.
+    const byId = id => document.getElementById(id);
+    const reference = byId('reference');
+    const sample = byId('sample');
+    const percent = fraction => (fraction * 100).toFixed(2) + '%';
+    const clean = input => input.value.replace(/\s/g, '').toUpperCase();
+
+    function validate(dna, field, label, counter) {
+      const invalid = dna.search(/[^ACGT]/);
+      let issue = '';
+      if (invalid !== -1) {
+        issue = label + ' has an invalid character at position ' + (invalid + 1) + '. Use only A, C, G and T.';
+      } else if (dna.length > 500) {
+        issue = label + ' exceeds the limit of 500 bases.';
+      }
+      field.setAttribute('aria-invalid', String(Boolean(issue)));
+      const unit = invalid === -1 ? 'base' : 'character';
+      byId(counter).textContent = dna.length + ' ' + unit + (dna.length === 1 ? '' : 's');
+      return issue;
+    }
+
+    // 3. Draw each pair under its position number. Wrap long sequences into blocks.
+    function drawMap(a, b) {
+      const map = byId('map');
+      map.replaceChildren();
+      const width = map.clientWidth;
+      const columns = width >= 710 ? 22 : width >= 365 ? 11 : width >= 265 ? 8 : 6;
+      for (let start = 0; start < a.length; start += columns) {
+        const block = document.createElement('div');
+        block.className = 'block';
+        block.style.gridTemplateColumns = '70px repeat(' + columns + ', minmax(0, 1fr))';
+        for (const [name, dna] of [['Position', ''], ['Reference', a], ['Sample', b]]) {
+          const axis = document.createElement('span');
+          axis.className = 'axis';
+          axis.textContent = name;
+          block.append(axis);
+          for (let i = start; i < start + columns; i++) {
+            const cell = document.createElement(dna && i < a.length ? 'b' : 'span');
+            if (i < a.length) {
+              const different = a[i] !== b[i];
+              cell.className = dna ? (different ? 'diff' : '') : (different ? 'pos changed' : 'pos');
+              cell.textContent = dna ? dna[i] : i + 1;
+            }
+            block.append(cell);
+          }
+        }
+        map.append(block);
+      }
+    }
+
+    function showCounts(label, dna) {
+      const stats = composition(dna);
+      const row = byId('counts').insertRow();
+      const heading = document.createElement('th');
+      heading.scope = 'row';
+      heading.textContent = label;
+      row.append(heading);
+      for (const base of 'ACGT') row.insertCell().textContent = stats.counts[base];
+      row.insertCell().textContent = percent(stats.gc);
+      return stats;
+    }
+
+    function message(text, error = false) {
+      const note = byId('message');
+      note.hidden = !text;
+      note.textContent = text;
+      note.classList.toggle('error', error);
+    }
+
+    function update() {
+      const a = clean(reference);
+      const b = clean(sample);
+      const issueA = validate(a, reference, 'Reference', 'refCount');
+      const issueB = validate(b, sample, 'Sample', 'sampleCount');
+
+      // Remove old results so they never appear to describe new or invalid input.
+      byId('comparison').hidden = true;
+      byId('composition').hidden = true;
+      byId('counts').replaceChildren();
+      if (issueA || issueB) return message(issueA || issueB, true);
+      if (!a && !b) return message('Enter DNA in either field or choose Load example.');
+
+      byId('composition').hidden = false;
+      const first = a ? showCounts('Reference', a) : null;
+      const second = b ? showCounts('Sample', b) : null;
+      const insight = byId('insight');
+      insight.textContent = 'GC content is the percentage of bases that are G or C.';
+      if (!a || !b) return message('Add a second sequence of the same length to compare positions.');
+      if (a.length !== b.length) {
+        return message('The lengths differ. Use equal lengths to compare positions. You can still compare base counts below.', true);
+      }
+
+      const result = compare(a, b);
+      const n = result.differences.length;
+      message('');
+      byId('comparison').hidden = false;
+      byId('identity').textContent = percent(result.identity);
+      byId('matches').textContent = result.matches;
+      byId('matchLabel').textContent = result.matches === 1 ? 'Match' : 'Matches';
+      byId('differences').textContent = n;
+      byId('diffLabel').textContent = n === 1 ? 'Difference' : 'Differences';
+      byId('key').textContent = n ? 'Reference → sample' : 'All positions match.';
+      byId('places').textContent = result.differences
+        .map(change => change.position + ' ' + change.from + ' → ' + change.to).join('  ·  ');
+      drawMap(a, b);
+
+      const sameCounts = [...'ACGT'].every(base => first.counts[base] === second.counts[base]);
+      if (n && sameCounts) {
+        insight.textContent = 'Both sequences have the same base counts and GC content. The order of the bases differs.';
+      } else if (n && first.gc === second.gc) {
+        insight.textContent = 'The sequences have the same GC content, even though individual base counts differ.';
+      }
+    }
+
+    // 4. Export one row for each position, including matches.
+    function exportCSV() {
+      const a = clean(reference);
+      const b = clean(sample);
+      if (byId('comparison').hidden) return;
+      const rows = ['Position,Reference,Sample,Result'];
+      for (let i = 0; i < a.length; i++) {
+        const status = a[i] === b[i] ? 'Match' : 'Difference';
+        rows.push([i + 1, a[i], b[i], status].join(','));
+      }
+      const file = new Blob([rows.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(file);
+      link.download = 'genecompare.csv';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 3000);
+    }
+
+    function loadExample() {
+      reference.value = 'ATGCGATCGATCGGCTAGCTAG';
+      sample.value = 'ATGCGGTCGATCGACTAGCTAG';
+      update();
+    }
+
+    reference.addEventListener('input', update);
+    sample.addEventListener('input', update);
+    byId('example').addEventListener('click', loadExample);
+    byId('clear').addEventListener('click', () => {
+      reference.value = '';
+      sample.value = '';
+      update();
+      reference.focus();
+    });
+    byId('download').addEventListener('click', exportCSV);
+    byId('help').addEventListener('click', () => byId('guide').showModal());
+    window.addEventListener('resize', () => {
+      if (!byId('comparison').hidden) drawMap(clean(reference), clean(sample));
+    });
+    loadExample();
+  </script>
+</body>
+</html>
