@@ -1,10 +1,12 @@
 # GeneCompare
 
+**[Open GeneCompare](https://hbpat-7.github.io/CompareGenes/)** · [View the source](./index.html)
+
 Can two DNA sequences have identical base counts and still differ? GeneCompare makes it easy to test this question. The app highlights different bases in orange and reports the position of each difference.
 
 ## Try the example
 
-Download `index.html` and open it in a browser, or visit the project's GitHub Pages site if enabled. Everything runs locally using HTML, CSS and JavaScript. No installation or account is needed to run the file.
+Open the live app above or download `index.html` and open it in a browser. The app uses HTML, CSS and JavaScript. It runs locally with no installation or account.
 
 Choose **Load example** to restore this pair of synthetic sequences.
 
@@ -47,3 +49,7 @@ Use equal-length sequences in the same orientation with corresponding positions.
 | `ACGT` | `ACNT` | Invalid character at position 3 |
 
 To explore the code, open `index.html` and search for `function composition` and `function compare`. These two functions contain the calculations. The rest of the script handles input, the comparison display and CSV export.
+
+## Publish an update
+
+The source lives on `main`. GitHub Pages serves the root of `gh-pages`. After testing a change on `main`, merge it into `gh-pages` to update the [live app](https://hbpat-7.github.io/CompareGenes/). You can follow the deployment in [GitHub Actions](https://github.com/hbPAT-7/CompareGenes/actions).
