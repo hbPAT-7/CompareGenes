@@ -11,6 +11,7 @@ const examples = {
   original:['ATGCGATCGATCGGCTAGCTAG','ATGCGGTCGATCGACTAGCTAG'],
   rna:['AUG GCU UAA','']
 };
+let changes=[], selectedImpact=0, filterKind='', columnMap=new Map();
 let records=[], whole=null, active=null, frame=1, view='impact', timer;
 let inputLabels={}, pending, customProteins=['',''];
 const getRecord = id => records.find(r=>r.id===id);
@@ -94,6 +95,10 @@ function update() {
   const two=records.length===2;
   whole=two ? Bio.align(records[0].dna,records[1].dna) : null;
   counts=whole?Bio.mutationCounts(whole):null;
+  changes=whole?Bio.impacts(whole,frame):[];
+  selectedImpact=0; filterKind='';
+  columnMap=new Map();
+  changes.forEach((event,index)=>event.columns.forEach(k=>columnMap.set(k,index)));
   const positional=$('mode').querySelector('option[value="position"]');
   positional.disabled=two && records[0].dna.length!==records[1].dna.length;
   if (positional.disabled && $('mode').value==='position') $('mode').value='global';
@@ -121,8 +126,15 @@ function drawMatrix(el,aln) {
   for(let start=0;start<aln.length;start+=cols) {
     const chunk=aln.columns.slice(start,start+cols);
     const positions=side=>chunk.map(c=>`<span class="pos ${c.a===c.b?'':'changed'}">${c[side]??'·'}</span>`).join('');
-    const cells=key=>chunk.map(c=>{
+    const cells=key=>chunk.map((c,offset)=>{
       const cls=c.kind==='Match'?'':c.kind==='Substitution'?'diff':'gap';
+      const selected=aln===whole?columnMap.get(start+offset):undefined;
+      if (selected!==undefined) {
+        const change=changes[selected], name=key==='a'?'Reference':'Sample';
+        const description=`${name} ${c[key]} · ${change.kind} · Ref ${change.where}`;
+        return `<button type="button" class="baseButton ${cls}" aria-label="${description}" title="${description}"
+          data-column="${selected}" data-impact="${selected}">${c[key]}</button>`;
+      }
       return `<b title="${c.kind} · Ref ${c.i??'–'} / Sample ${c.j??'–'}" class="${cls}">${c[key]}</b>`;
     }).join('');
     const line=(name,content)=>`<div class="block" style="grid-template-columns:${w<480?60:76}px repeat(${cols},minmax(0,1fr))"><span class="axis">${name}</span>${content}</div>`;
@@ -150,7 +162,8 @@ function renderOverview() {
   const within=local?'Local':active?.mode==='position'?'Ungapped':'Global';
   const run=active?.length;
   const scope=active ? within+' alignment' : 'Add a second sequence';
-  const mutations=counts ? `${counts.substitutions} substitutions · ${counts.insertions+counts.deletions} indels`:'Full pair required';
+  const gaps=counts ? counts.insertions+counts.deletions : 0;
+  const mutations=counts ? `${counts.substitutions} substitution${counts.substitutions===1?'':'s'} · ${gaps} indel${gaps===1?'':'s'}`:'Full pair required';
   $('metrics').innerHTML=[
     metric('DNA similarity',run?pct(active.identity):'—',run?within+' identity':active?'No local match':scope,'data-jump="dashboard"'),
     metric('Mutation events',counts?.total??'—',mutations,'data-module="impact"'),
@@ -197,8 +210,9 @@ function renderDashboard() {
   map.innerHTML=`<div class="matrix" id="dnaMap" aria-label="DNA alignment by position" tabindex="0"></div>
     <div class="row legend"><span>${active.matches} matches · ${active.gaps} gap columns · Score ${active.score}</span>
     <span><i class="swatch"></i>Substitution <i class="swatch gap"></i>Insertion / deletion</span></div>
-    <p class="small">${loc} Similarity counts exact matches across all displayed columns, including gaps.</p>`;
+    <p class="small">${loc} ${mode==='global' && changes.length?'Select a highlighted base to inspect its effect.':'Similarity includes gaps.'}</p>`;
   drawMatrix($('dnaMap'),active);
+  highlightImpact();
 }
 function exportAlignment() {
   if(!active?.length) return;
@@ -206,22 +220,94 @@ function exportAlignment() {
   active.columns.forEach((c,k)=>rows.push([k+1,c.i??'',c.a,c.j??'',c.b,c.kind].join(',')));
   download(rows.join('\r\n')+'\r\n','genecompare-'+active.mode+'.csv','text/csv');
 }
-function impactsPanel() {
-  let html=intro('Mutation Impact Explorer',
-    `Whole-sequence alignment · Frame +${frame} · Standard code. Positions refer to the reference. Changes in one codon are interpreted together.`);
-  if (!whole) return html+'<p>Add a reference and sample to classify differences. Use Proteins &amp; codons to translate just one input.</p>';
-  const result=Bio.impacts(whole,frame);
-  if (!result.length) return html+'<div class="box">The normalized sequences match at every position.</div>';
+const tieNote='Several alignments share the best score. Gap placement, event counts and predicted consequences may differ.';
+const consequenceNote='Predicted coding consequences alone do not establish a change in protein function.';
+function tag(kind) {
   const style={Missense:'missense',Nonsense:'nonsense','Stop lost':'lost',Insertion:'indel',Deletion:'indel',Unclassified:'unknown'};
-  html+=table(['Position','DNA change','Codon & amino acid','Classification','Interpretation'],result.map(e=>
-    row(e.where,`<span class="mono">${e.change}</span>`,
-      `<span class="mono">${e.detail}</span><small>${e.amino||''}</small>`,
-      `<span class="badge ${style[e.kind]||''}">${e.kind}</span>`,e.effect)).join(''),'impact');
-  html+=`<div class="box">${records.map(r=>`<b>${r.label}</b> · ${r.translated.protein.length} amino acids · ${r.translated.stop?'Stop at base '+r.translated.stop:'No in-frame stop'}`).join('<br>')}</div>
-    <p>These are predicted coding consequences. Gap placement can be ambiguous. The sequences alone cannot establish a change in function.</p>
-    <button class="outline" data-module="protein">Compare translated proteins →</button>`;
+  return `<span class="badge ${style[kind]||''}">${kind}</span>`;
+}
+function visibleImpacts() {
+  return changes.map((e,index)=>({e,index})).filter(({e})=>!filterKind || e.kind===filterKind);
+}
+function impactDetail(e) {
+  if (!e.codons) return `<div class="impactDetail simple">
+    <div><span class="small">Reference · ${e.where}</span><strong class="mono">${e.change}</strong><small>${e.detail==='—'?'Codon comparison unavailable':e.detail}</small></div>
+    <div>${tag(e.kind)}<p>${e.effect}</p></div></div>`;
+  const side=e.codons.map((c,index)=>{
+    const letters=value=>Array.from(value,(b,i)=>c.dna[i]===e.codons[1-index].dna[i]?b:'<mark>'+b+'</mark>').join('');
+    return `<div class="triplet">
+      <small>${index?'Sample':'Reference'} · Codon ${c.number}</small>
+      <div><span>DNA</span><code>${letters(c.dna)}</code></div>
+      <div><span>RNA</span><code>${letters(Bio.rna(c.dna))}</code></div>
+      <strong>${c.name}</strong>
+    </div>`;
+  });
+  return `<div class="impactDetail">${side[0]}<span class="arrow" aria-hidden="true">→</span>${side[1]}
+    <div class="outcome">${tag(e.kind)}<p>${e.effect}</p></div></div>`;
+}
+function impactsPanel() {
+  let html=`<div class="row"><h2>Mutation Impact Explorer</h2>${changes.length?
+    `<select id="kindFilter" aria-label="Filter mutation types"><option value="">All changes (${changes.length})</option>
+      ${[...new Set(changes.map(e=>e.kind))].map(kind=>`<option ${filterKind===kind?'selected':''} value="${kind}">${kind} (${changes.filter(e=>e.kind===kind).length})</option>`).join('')}</select>`:''}</div>
+      <p>Full global alignment · Frame +${frame} · Standard code. Changes in a single codon are interpreted together.</p>`;
+  if (!whole) return html+'<p>Add a reference and sample to classify differences. Choose Proteins &amp; codons to translate a single sequence.</p>';
+  if (!changes.length) return html+'<div class="box">The normalized sequences match at every position.</div>';
+  const filtered=visibleImpacts();
+  const current=filtered.findIndex(item=>item.index===selectedImpact);
+  const event=changes[selectedImpact];
+  if (whole.tied) html+='<div class="tieNote">'+tieNote+'</div>';
+  const prev=filtered[current-1], next=filtered[current+1];
+  const nav=(item,name)=>`<button class="outline" ${item?'data-impact="'+item.index+'"':'disabled'}>${name}</button>`;
+  html+=`<div class="row stepper">
+    <b>Reference · ${event.where} ${event.codons?' · '+event.amino:''}</b>
+    <div class="tools">${nav(prev,'← Prev')}<span class="small">${current+1} of ${filtered.length}</span>${nav(next,'Next →')}</div>
+    </div><div aria-live="polite">${impactDetail(event)}</div>
+    <div class="row caution"><span>${consequenceNote}</span>
+    <button class="outline" data-impact="${selectedImpact}" data-locate>Show in global alignment ↑</button></div>`;
+  const rows=filtered.map(({e,index})=>
+    `<tr class="${index===selectedImpact?'picked':''}"><td><button class="posButton" data-impact="${index}" aria-pressed="${index===selectedImpact}">${e.where}</button></td>
+      <td><span class="mono">${e.change}</span></td>
+      <td><span class="mono">${e.detail}</span><small>${e.amino||''}</small></td>
+      <td>${tag(e.kind)}</td><td>${e.effect}</td></tr>`).join('');
+  html+=table(['Position','DNA change','Codon & amino acid','Classification','Interpretation'],rows,'impact');
+  html+=`<div class="row"><p class="small">Gap placement can be ambiguous. Positions are 1-based.</p>
+    <button class="outline" data-module="protein">Compare translated proteins →</button></div>`;
   return html;
 }
+
+function highlightImpact(locate=false) {
+  const map=$('dnaMap');
+  if (!map || active!==whole) return;
+  const selected=view==='impact'?selectedImpact:-1;
+  let first=null;
+  map.querySelectorAll('[data-column]').forEach(cell=>{
+    const hit=Number(cell.dataset.column)===selected;
+    cell.classList.toggle('selectedBase',hit);
+    cell.setAttribute('aria-pressed',String(hit));
+    if (hit && !first) first=cell;
+  });
+  if (first && locate) {
+    const rect=first.getBoundingClientRect(), bounds=map.getBoundingClientRect();
+    if(rect.top<bounds.top+20||rect.bottom>bounds.bottom-30) {
+      map.scrollTop+=rect.top-bounds.top-map.clientHeight/2;
+    }
+  }
+}
+function focusChange(index,locate=false,fromMap=false) {
+  if (!changes[index]) return;
+  selectedImpact=index;
+  if (changes[index].kind!==filterKind) filterKind='';
+  if (locate && active!==whole) { $('mode').value='global';renderDashboard(); }
+  view='impact';
+  renderStudy();
+  highlightImpact(true);
+  if (locate) jump('dashboard');
+  else if (fromMap) {
+    const pos=$('dashboard').getBoundingClientRect().bottom;
+    window.scrollBy({top:pos-Math.min(330,window.innerHeight*0.36)});
+  }
+}
+
 function strandsPanel() {
   return intro('DNA & RNA','Read the coding DNA and RNA from 5′ to 3′. The paired complement runs in the opposite direction. GC content is (G + C) divided by length.')+
     pair(r=>`<section><h3>${r.label} · ${pct(r.stats.gc)} GC</h3>
@@ -302,6 +388,7 @@ function showORF(button) {
 }
 function renderStudy() {
   document.querySelectorAll('#modules button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.module===view)));
+  highlightImpact();
   $('study').hidden=view==='tree';
   $('phylogeny').hidden=view!=='tree';
   if (view==='tree') return;
@@ -312,6 +399,13 @@ function renderStudy() {
   }
   const panels={impact:impactsPanel,strands:strandsPanel,protein:proteinPanel,orf:orfPanel};
   $('study').innerHTML=panels[view]();
+  if (view==='impact' && changes.length) {
+    $('kindFilter').onchange=e=>{
+      filterKind=e.target.value;
+      focusChange(visibleImpacts()[0].index);
+      $('kindFilter').focus({preventScroll:true});
+    };
+  }
   if (view==='protein') {
     if ($('proteins')) showProteins($('proteins'),...records.map(r=>r.translated.protein));
     $('manual').addEventListener('toggle',()=>{ if ($('manual').open) customComparison(); });
@@ -487,6 +581,16 @@ document.addEventListener('click',event=>{
   const button=event.target.closest('button');
   if (!button) return;
   const data=button.dataset;
+  if (data.impact!==undefined) {
+    const name=button.textContent;
+    focusChange(Number(data.impact),data.locate!==undefined,data.column!==undefined);
+    if (['Next →','← Prev'].includes(name)) {
+      const nav=Array.from(document.querySelectorAll('.stepper button'));
+      const target=nav.find(b=>b.textContent===name&&!b.disabled)||nav.find(b=>!b.disabled);
+      target?.focus({preventScroll:true});
+    }
+    return;
+  }
   if (data.dialog) openDialog(data.dialog);
   if (data.close!==undefined) button.closest('dialog').close();
   if (data.jump) jump(data.jump);
@@ -525,7 +629,7 @@ let resizeTimer;
 window.addEventListener('resize',()=>{
   clearTimeout(resizeTimer);
   resizeTimer=setTimeout(()=>{
-    if(active && $('dnaMap')) drawMatrix($('dnaMap'),active);
+    if(active && $('dnaMap')) {drawMatrix($('dnaMap'),active);highlightImpact();}
     if(view==='protein'){
       if ($('proteins')) showProteins($('proteins'),...records.map(r=>r.translated.protein));
       if ($('manual')?.open) customComparison();

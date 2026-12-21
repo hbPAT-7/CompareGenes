@@ -133,3 +133,32 @@ test('dashboard sequence summaries and pair tree share the displayed inputs',()=
   assert.equal(t.root.height,0.125);
   assert.equal(B.pairTree(B.align('G','G')).root.height,0);
 });
+test('click targets follow the right codon and frame after an in-frame deletion',()=>{
+  const events=B.impacts(B.align('ATGCCCGAA','ATGGAC'));
+  assert.deepEqual(events.map(e=>e.kind),['Deletion','Missense']);
+  assert.deepEqual(events[0].columns,[3,4,5]);
+  assert.deepEqual(events[1].columns,[8]);
+  assert.deepEqual(events[1].codons.map(c=>[c.dna,c.number,c.name]),[['GAA',3,'Glutamic acid'],['GAC',2,'Aspartic acid']]);
+  const event=B.impacts(B.align('ATTA','ACTG'),2)[0];
+  assert.equal(event.kind,'Synonymous');
+  assert.deepEqual(event.columns,[1,3]);
+  assert.deepEqual(event.codons.map(c=>c.position),[2,2]);
+});
+test('every highlighted column belongs to exactly one event group',()=>{
+  for(const [a,b] of [['ATG','ATGA'],['TTA','CTG'],['AAATGA','GGCCGT'],['CGTACG','AAT'],['GAAT','GAGC']]){
+    const g=B.align(a,b);
+    const differences=g.columns.flatMap((c,i)=>c.kind==='Match'?[]:[i]);
+    for (const frame of [1,2,3]) {
+      const events=B.impacts(g,frame);
+      assert.deepEqual(events.flatMap(e=>e.columns).sort((a,b)=>a-b),differences);
+    }
+  }
+});
+test('flag competing gap placements without changing the selected alignment or score',()=>{
+  const tied=B.align('ATGGCTGAA','ATGGAC');
+  assert.equal(tied.tied,true);
+  assert.equal(tied.bottom,'AT-G--GAC');
+  assert.equal(B.align('ATGCCCGAA','ATGGAC').tied,false);
+  assert.equal(B.align('ATG','ATG').tied,false);
+  assert.equal(B.align('AC','GT','position').tied,false);
+});
