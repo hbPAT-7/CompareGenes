@@ -13,7 +13,7 @@ const examples = {
 };
 let changes=[], selectedImpact=0, filterKind='', columnMap=new Map();
 let records=[], whole=null, active=null, frame=1, view='impact', timer;
-let inputLabels={}, pending, customProteins=['',''];
+let origins={}, inputLabels={}, pending, customProteins=['',''];
 const getRecord = id => records.find(r=>r.id===id);
 const standard = 'Standard code · Frame +';
 let treeSet=null, treeView='pair', counts=null;
@@ -89,7 +89,7 @@ function readInput(id) {
 }
 
 function update() {
-  clearTimeout(pending);
+  clearTimeout(pending);pending=null;
   frame=Number($('frame').value);
   records=sides.map(readInput).filter(Boolean);
   const two=records.length===2;
@@ -110,6 +110,8 @@ function update() {
 function loadExample(key) {
   if(!examples[key]) return;
   inputLabels={}; treeView='pair';
+  const example={coding:'Coding changes',original:'Original DNA pair',gap:'Single insertion',rna:'mRNA translation'}[key];
+  origins={reference:{example},sample:{example}};
   [$('reference').value,$('sample').value]=examples[key];
   $('frame').value='1'; $('mode').value='global';
   $('examples').value='';
@@ -166,7 +168,7 @@ function renderOverview() {
   const mutations=counts ? `${counts.substitutions} substitution${counts.substitutions===1?'':'s'} · ${gaps} indel${gaps===1?'':'s'}`:'Full pair required';
   $('metrics').innerHTML=[
     metric('DNA similarity',run?pct(active.identity):'—',run?within+' identity':active?'No local match':scope,'data-jump="dashboard"'),
-    metric('Mutation events',counts?.total??'—',mutations,'data-module="impact"'),
+    metric('Mutation events',counts?.total??'—',(active && active.mode!=='global'?'Global · ':'')+mutations,'data-module="impact"'),
     metric('Differing columns',run?active.differences:'—',run?'Of '+active.length+' aligned columns':scope,'data-jump="dashboard"'),
     metric('Alignment score',active?.score??'—',scope,'data-jump="dashboard"')
   ].join('');
@@ -176,8 +178,9 @@ function renderOverview() {
   renderPreview();
 }
 function renderPreview() {
+  $('reportBtn').disabled=!records.length && !treeSet;
   const custom=treeSet && (treeView==='dataset' || !whole);
-  const data=custom?treeSet.tree:whole?Bio.pairTree(whole):null;
+  const data=overviewTree()?.tree;
   $('treeSource').hidden=!(whole && treeSet);
   $('treeSource').value=custom?'dataset':'pair';
   $('treePreview').innerHTML=data?
@@ -503,7 +506,7 @@ $('importConfirm').onclick=()=>{
       const targets=target==='sample'?['sample','reference']:sides;
       data.forEach((r,i)=>{
         $(targets[i]).value=r.dna;
-        inputLabels[targets[i]]=r.name;
+        inputLabels[targets[i]]=r.name; delete origins[targets[i]]; treeView='pair';
       });
       $('importer').close();
       if (view==='tree') view='impact';
@@ -545,7 +548,9 @@ $('ncbiForm').onsubmit=async event=>{
     if (record.dna.length>end-start+1) throw Error('The response exceeds the requested range.');
     if (controller.signal.aborted || !$('fetcher').open) return;
     $(target).value=record.dna;
-    inputLabels[target]=record.name;
+    inputLabels[target]=record.name; treeView='pair';
+    const accession=record.name.split(/[:\s]/)[0];
+    origins[target]={accession,start,end:start+record.dna.length-1,date:new Date().toISOString().slice(0,10)};
     if(view==='tree') view='impact';
     $('fetcher').close();update();
     toast('Loaded '+record.dna.length+' bases from NCBI');
@@ -567,7 +572,89 @@ function blastPreview() {
 }
 $('blastTarget').onchange=blastPreview;
 $('backupCopy').onclick=()=>copy($('query'),$('backupCopy'));
+// Keep citations attached to retrieved records only while their contents are unchanged.
+function provenance(r) {
+  const ref=origins[r.id];
+  if (!ref) return r.name ? 'FASTA · '+esc(r.name) : 'Entered locally';
+  if (ref.example) return 'Synthetic example · '+esc(ref.example);
+  const href='https://www.ncbi.nlm.nih.gov/nuccore/'+encodeURIComponent(ref.accession);
+  return `<a href="${href}" target="_blank" rel="noopener noreferrer">NCBI · ${esc(ref.accession)} ↗</a> · bases ${ref.start}–${ref.end} · retrieved ${ref.date}`;
+}
+function references() {
+  return `<ul class="sources">${records.map(r=>`<li><b>${r.label}</b> · ${provenance(r)}</li>`).join('')}
+    <li><a target="_blank" rel="noopener noreferrer" href="https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi#SG1">NCBI · Standard genetic code (table 1)</a></li>
+    <li><a target="_blank" rel="noopener noreferrer" href="https://pubmed.ncbi.nlm.nih.gov/5420325/">Needleman &amp; Wunsch (1970)</a> · global alignment</li>
+    <li><a target="_blank" rel="noopener noreferrer" href="https://pubmed.ncbi.nlm.nih.gov/7265238/">Smith &amp; Waterman (1981)</a> · local alignment</li></ul>
+    <p class="small">Codon labels are calculated locally from the selected reading frame. They are not database annotations.</p>`;
+}
+function overviewTree() {
+  if (treeSet && (treeView==='dataset'||!whole)) return {tree:treeSet.tree, label:'Separate FASTA dataset · '+treeSet.data.length+' records'};
+  if (whole) return {tree:Bio.pairTree(whole), label:'Current pair · '+pct(1-whole.identity)+' distance'};
+  return null;
+}
+function reportAlignment(aln) {
+  if(!aln.length) return '<p>No positive-scoring region.</p>';
+  let html='';
+  for(let i=0;i<aln.length;i+=48) {
+    const slice=aln.columns.slice(i,i+48);
+    const line=key=>slice.map(c=>c.kind==='Match'?c[key]:'<mark>'+c[key]+'</mark>').join('');
+    html+=`<pre>Ref  ${line('a')}\nTest ${line('b')}</pre>`;
+  }
+  return html;
+}
+function makeReport() {
+  const method={global:'Global · Needleman–Wunsch',local:'Local · Smith–Waterman',position:'Position by position'};
+  const dataset=overviewTree();
+  const rows=records.map(r=>row(r.label,r.dna.length,pct(r.stats.gc),r.regions.length,r.translated.protein.length,r.translated.stop??'None')).join('');
+  let body=`<header>GeneCompare · ${new Date().toISOString().slice(0,10)} UTC</header>
+    <h1>Sequence analysis report</h1>
+    <p>Frame +${frame} · 5′ to 3′ coding DNA · Standard code · First stop ends translation.</p>
+    ${rows?table(['Sequence','Length (nt)','GC','ORFs','Protein (aa)','Stop base'],rows):''}`;
+  if (whole) {
+    const window=active.length ? 'Reference '+Bio.range(active.startA,active.endA)+' · Sample '+Bio.range(active.startB,active.endB) : 'No aligned interval';
+    body+=`<h2>DNA comparison</h2><p>${method[active.mode]} · ${window}</p>
+      <p><b>${pct(active.identity)} similarity</b> · ${active.matches} matches · ${active.length} columns · ${active.differences} differing columns · Score ${active.score}</p>
+      <p>Scoring uses +2 for a match, −1 for a mismatch and −2 per gap column. Identity includes gaps. Ties prefer diagonal, then a gap in the sample, then a gap in the reference.</p>
+      ${reportAlignment(active)}
+      <h2>Mutation Impact Explorer</h2>
+      <p><b>${counts.total} inferred events</b> · ${counts.substitutions} substitutions · ${counts.insertions} insertions · ${counts.deletions} deletions</p>
+      <p>Counts use the full global alignment, one event per substituted base or contiguous gap run. This table groups substitutions by reference codon and includes all categories.</p>
+      ${whole.tied?'<p>'+tieNote+'</p>':''}<p><b>${consequenceNote}</b></p>
+      ${active.mode!=='global'?'<h3>Global alignment used for classification</h3>'+reportAlignment(whole):''}
+      ${changes.length?table(['Ref. base','DNA','Codon / length','Amino acid','Type','Interpretation'],changes.map(e=>
+        row(e.where,e.change,e.detail,e.amino||'—',e.kind,e.effect)).join('')):'<p>No differences.</p>'}`;
+  }
+  for (const r of records) {
+    const t=r.translated;
+    body+=`<h2>${r.label} sequence</h2><p>${provenance(r)}</p>
+      <p>${Object.entries(r.stats.counts).map(([b,n])=>b+' '+n).join(' · ')}</p>
+      <h3>DNA</h3><code>${r.dna}</code><h3>mRNA</h3><code>${Bio.rna(r.dna)}</code>
+      <h3>Protein</h3><code>${t.protein||'No translated residues'}</code>
+      <h3>Complete ORFs</h3>${r.regions.length?table(['Frame','First base','Last base','Stop','Length (aa)'],
+        r.regions.map(o=>row(o.frame,o.from,o.to,o.stop,o.length)).join('')):'<p>None found.</p>'}`;
+  }
+  if(dataset) body+=`<h2>Exploratory UPGMA tree</h2><p>${dataset.label}. Distance is one minus full alignment identity. This tree does not establish ancestry.</p>${treeGraphic(dataset.tree)}`;
+  body+='<h2>Sources &amp; methods</h2>'+references();
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>GeneCompare report</title>
+    <style>body{margin:auto;padding:32px 5%;max-width:960px;color:#173435;font:15px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+    header,h2,a{color:#076450}header{border-bottom:2px solid;padding-bottom:12px}h2{border-top:1px solid #cbded9;padding-top:14px}
+    table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}tr,pre,svg{break-inside:avoid}thead{background:#e5f2eb}
+    th,td{border-bottom:1px solid #cbded9;padding:7px;vertical-align:top}code,pre{font:14px/1.6 monospace}pre{overflow:auto;padding:9px;background:#f1f6f3}
+    svg{max-width:750px;width:100%}mark{background:#ffcca3;font-weight:bold}h1,h2,h3{break-after:avoid}
+    @media print{body{padding:0;font-size:11pt}table{font-size:9pt}pre{font-size:10pt}mark{text-decoration:underline}}
+    @media screen and (max-width:650px){.scroll{overflow:auto}table{min-width:550px}}</style></head><body>${body}</body></html>`;
+}
+$('saveReport').onclick=()=>{
+  const date=new Date().toISOString().slice(0,10);
+  download(makeReport(),'GeneCompare-'+date+'.html','text/html;charset=utf-8');
+  $('reportDialog').close();
+};
+
+
 function openDialog(id) {
+  if(pending) {clearTimeout(pending);pending=null;update();}
+  if(id==='sources') $('sourceList').innerHTML=references();
   if(id==='blast') {
     update();
     if (!records.length) {toast('Enter a valid sequence before opening BLAST.');return;}
@@ -600,19 +687,20 @@ document.addEventListener('click',event=>{
 });
 for(const id of sides) {
   $(id).oninput=()=>{
-    delete inputLabels[id];
+    delete inputLabels[id]; delete origins[id]; treeView='pair';
     // For longer entries, coalesce keystrokes before allocating a new alignment.
     clearTimeout(pending);
     if($('reference').value.length*$('sample').value.length>250000){
       $(id+'Output').replaceChildren();
-      $('csv').hidden=true;
+      $('csv').hidden=true; $('reportBtn').disabled=true;
       pending=setTimeout(update,100);
     } else update();
   };
 }
 $('examples').onchange=e=>loadExample(e.target.value);
 $('clear').onclick=()=>{
-  inputLabels={}; treeView='pair';
+  inputLabels={}; origins={}; treeView='pair';
+  customProteins=['','']; $('family').value=''; $('fastaText').value=''; resetTree();
   for (const id of sides) $(id).value='';
   view='impact';update();$('reference').focus();
 };

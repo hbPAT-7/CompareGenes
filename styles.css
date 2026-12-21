@@ -266,3 +266,10 @@ dialog .error { color:#a12e0e }
 }
 
 .tieNote { background:#fff4e1; color:#784214; border-left:3px solid #d28935; padding:9px 13px; margin:0 0 14px; font-size:14px }
+
+.treeJump { padding:0; min-height:26px; font:inherit }
+.sources { padding-left:20px; overflow-wrap:anywhere }
+.sources li { margin:10px 0 }
+#reportBtn:disabled { opacity:.45 }
+@media(max-width:520px){.resultHeading h2{font-size:1.3rem}.resultHeading button{font-size:13px;padding:6px 8px}}
+
