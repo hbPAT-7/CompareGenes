@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Compare two short DNA sequences, explore their base counts and see exactly where they differ. Runs locally in your browser.">
-  <title>GeneCompare · DNA comparison</title>
+  <meta name="description" content="Convert coding DNA to RNA, compare short DNA sequences and explore base counts. Runs locally in your browser.">
+  <title>GeneCompare · DNA comparison and RNA conversion</title>
   <style>
     :root {
       --ink: #122f2f;
@@ -47,7 +47,7 @@
       justify-content: center;
     }
     button:hover { background: #e2eee6; }
-    button:focus-visible, textarea:focus-visible, summary:focus-visible {
+    button:focus-visible, textarea:focus-visible, output:focus-visible, summary:focus-visible {
       outline: 3px solid #00ac88; outline-offset: 3px;
     }
     button svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; fill: none; }
@@ -81,6 +81,26 @@
       overflow-wrap: anywhere;
     }
     textarea[aria-invalid="true"] { border-color: #b43a14; }
+    .transcript { margin-top: 9px; }
+    .transcript .row { flex-wrap: wrap; gap: 4px; }
+    .transcript label { color: var(--green); font-size: 14px; }
+    .direction { color: var(--muted); font-size: 13px; font-weight: 500; margin-left: 4px; }
+    .copy { font-size: 13px; padding: 7px 8px; margin-right: -5px; }
+    .copy svg { width: 15px; height: 15px; }
+    .transcript output {
+      display: block;
+      background: #edf8f3;
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-top: 3px;
+      font: 600 17px/1.55 var(--mono);
+      letter-spacing: .075em;
+      overflow-wrap: anywhere;
+      max-height: 9em;
+      overflow-y: auto;
+      user-select: all;
+    }
+    .transcript mark { background: #b7ecd4; color: #00513f; border-radius: 3px; }
     #message { color: var(--muted); padding: 20px 0 0; }
     #message.error { color: #9a310b; }
     .comparison { margin-top: 22px; background: var(--deep); border-radius: 17px; color: white; padding: 23px 26px; }
@@ -129,6 +149,8 @@
       .inputs { grid-template-columns: 1fr; gap: 10px; }
       .field { padding: 11px 13px 13px; }
       textarea { min-height: 52px; height: 56px; font-size: 16px; letter-spacing: .04em; padding: 11px 9px; margin-top: 6px; }
+      .transcript { margin-top: 5px; }
+      .transcript output { padding: 9px 10px; font-size: 16px; letter-spacing: .04em; }
       .sheet, .comparison { padding: 17px 14px; margin-top: 14px; }
       .comparison { position: relative; padding-bottom: 64px; }
       .export { position: absolute; bottom: 15px; left: 14px; }
@@ -175,16 +197,36 @@
         </button>
       </div>
     </div>
-    <p class="intro">Enter two equal-length sequences using A, C, G and T. Results update as you type.</p>
+    <p class="intro">Enter coding DNA (5′ → 3′) to see its RNA as you type. Use two equal-length sequences to compare them.</p>
     <noscript>Enable JavaScript in your browser to compare sequences.</noscript>
     <div class="inputs">
       <div class="field">
-        <div class="row"><label for="reference">Reference</label><span class="count" id="refCount"></span></div>
+        <div class="row"><label for="reference">Reference DNA</label><span class="count" id="refCount"></span></div>
         <textarea id="reference" rows="2" placeholder="Enter reference DNA" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-describedby="message"></textarea>
+        <div class="transcript" id="referencePanel" hidden>
+          <div class="row">
+            <label for="referenceRNA">RNA <span class="direction">5′ → 3′</span></label>
+            <button class="copy" id="referenceCopy" aria-label="Copy RNA from reference DNA">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H3v12h2"/></svg>
+              <span id="referenceFeedback" role="status">Copy RNA</span>
+            </button>
+          </div>
+          <output id="referenceRNA" for="reference" aria-label="Reference RNA" tabindex="0"></output>
+        </div>
       </div>
       <div class="field">
-        <div class="row"><label for="sample">Sample</label><span class="count" id="sampleCount"></span></div>
+        <div class="row"><label for="sample">Sample DNA</label><span class="count" id="sampleCount"></span></div>
         <textarea id="sample" rows="2" placeholder="Enter sample DNA" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-describedby="message"></textarea>
+        <div class="transcript" id="samplePanel" hidden>
+          <div class="row">
+            <label for="sampleRNA">RNA <span class="direction">5′ → 3′</span></label>
+            <button class="copy" id="sampleCopy" aria-label="Copy RNA from sample DNA">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H3v12h2"/></svg>
+              <span id="sampleFeedback" role="status">Copy RNA</span>
+            </button>
+          </div>
+          <output id="sampleRNA" for="sample" aria-label="Sample RNA" tabindex="0"></output>
+        </div>
       </div>
     </div>
     <div role="status">
@@ -223,13 +265,18 @@
   <dialog id="guide" aria-labelledby="guideHeading">
     <div class="row"><h2 id="guideHeading">How it works</h2><form method="dialog"><button class="outline">Close</button></form></div>
     <p>Use short strings of A (adenine), C (cytosine), G (guanine) and T (thymine). Spaces and line breaks are ignored. Each sequence can have up to 500 bases.</p>
+    <p><b>DNA to RNA.</b> Enter the coding strand in the 5′ → 3′ direction. The RNA follows the same order, with uracil (U) in place of thymine (T). For example, ATGC becomes AUGC. Green highlights show each U. Use <b>Copy RNA</b> to copy just the letters.</p>
     <p><b>Identity</b> is the percentage of positions where both letters match. Counting starts at 1. An orange column marks a difference. For example, 6 A → G means the reference has A at position 6 and the sample has G.</p>
     <p><b>GC content</b> is the number of G and C bases divided by the total number of bases, expressed as a percentage. Leave one field empty to explore a single sequence.</p>
     <p><b>Try this.</b> Load the example, then change the sixth letter of the sample from G to A. See what happens to identity and GC content.</p>
     <p>The two example sequences are synthetic. Use sequences with corresponding positions in the same orientation. This tool does no alignment and cannot identify insertions, deletions or health effects.</p>
   </dialog>
   <script>
-    // 1. Biological calculations. Both functions expect uppercase, validated DNA.
+    // 1. Biological calculations. These functions expect uppercase, validated DNA.
+    function codingDNAtoRNA(dna) {
+      return dna.replace(/T/g, 'U');
+    }
+
     function composition(dna) {
       const counts = { A: 0, C: 0, G: 0, T: 0 };
       for (const base of dna) counts[base]++;
@@ -269,6 +316,51 @@
       byId(counter).textContent = dna.length + ' ' + unit + (dna.length === 1 ? '' : 's');
       return issue;
     }
+
+    // Show each RNA independently, even when the DNA lengths differ.
+    function bindTranscript(id) {
+      const panel = byId(id + 'Panel');
+      const output = byId(id + 'RNA');
+      const feedback = byId(id + 'Feedback');
+      let rna = '';
+      let timer;
+
+      byId(id + 'Copy').addEventListener('click', async () => {
+        const requested = rna;
+        if (!requested) return;
+        try {
+          await navigator.clipboard.writeText(requested);
+          if (requested !== rna) return;
+          feedback.textContent = 'Copied!';
+        } catch {
+          if (requested !== rna) return;
+          // Clipboard access may be restricted. Select the RNA for manual copying.
+          output.focus();
+          const selection = window.getSelection();
+          selection.selectAllChildren(output);
+          feedback.textContent = 'Selected · use Copy';
+        }
+        clearTimeout(timer);
+        timer = setTimeout(() => { feedback.textContent = 'Copy RNA'; }, 2400);
+      });
+
+      return function render(dna) {
+        const next = codingDNAtoRNA(dna);
+        if (next === rna) return;
+        rna = next;
+        panel.hidden = !rna;
+        feedback.textContent = 'Copy RNA';
+        output.replaceChildren();
+        for (const run of rna.match(/U+|[ACG]+/g) || []) {
+          const part = document.createElement(run[0] === 'U' ? 'mark' : 'span');
+          part.textContent = run;
+          output.append(part);
+        }
+      };
+    }
+
+    const showReferenceRNA = bindTranscript('reference');
+    const showSampleRNA = bindTranscript('sample');
 
     // 3. Draw each pair under its position number. Wrap long sequences into blocks.
     function drawMap(a, b) {
@@ -323,6 +415,8 @@
       const b = clean(sample);
       const issueA = validate(a, reference, 'Reference', 'refCount');
       const issueB = validate(b, sample, 'Sample', 'sampleCount');
+      showReferenceRNA(issueA ? '' : a);
+      showSampleRNA(issueB ? '' : b);
 
       // Remove old results so they never appear to describe new or invalid input.
       byId('comparison').hidden = true;
@@ -338,7 +432,7 @@
       insight.textContent = 'GC content is the percentage of bases that are G or C.';
       if (!a || !b) return message('Add a second sequence of the same length to compare positions.');
       if (a.length !== b.length) {
-        return message('The lengths differ. Use equal lengths to compare positions. You can still compare base counts below.', true);
+        return message('The lengths differ. Each RNA is shown above. Use equal lengths to compare positions.');
       }
 
       const result = compare(a, b);
