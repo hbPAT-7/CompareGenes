@@ -162,3 +162,36 @@ test('flag competing gap placements without changing the selected alignment or s
   assert.equal(B.align('ATG','ATG').tied,false);
   assert.equal(B.align('AC','GT','position').tied,false);
 });
+
+test('coding 5′ to 3′ and template 3′ to 5′ give distinct mRNAs for the same letters',()=>{
+  assert.equal(B.rna('GCT','coding'),'GCU');
+  assert.equal(B.rna('GCC','coding'),'GCC');
+  assert.equal(B.rna('GCT','template'),'CGA');
+  assert.equal(B.rna('GCC','template'),'CGG');
+  assert.equal(B.rna('ATCG','template'),'UAGC');
+  assert.throws(()=>B.rna('AUG','template'),/Template DNA/);
+  assert.throws(()=>B.rna('ATG','unknown'),/Choose/);
+  for(const triplet of Object.keys(B.code)) {
+    const template=B.complement(triplet);
+    assert.equal(B.rna(template,'template'),B.rna(triplet));
+    assert.equal(B.analyzeSequence(template,1,'template').translated.protein,B.translate(triplet).protein);
+  }
+});
+
+test('template comparisons retain the original letters and classify the paired message',()=>{
+  const pair=B.align('GCT','GCC');
+  const [event]=B.impacts(pair,1,'template');
+  assert.equal(event.change,'T → C');
+  assert.equal(event.detail,'GCT → GCC');
+  assert.equal(event.kind,'Synonymous');
+  assert.deepEqual(event.codons.map(c=>[c.dna,c.rna,c.name]),[['GCT','CGA','Arginine'],['GCC','CGG','Arginine']]);
+  const template='TACCGACTTACCGGTTTGCAAATT';
+  const output=B.analyzeSequence(template,1,'template');
+  assert.equal(output.translated.protein,'MAEWPNV');
+  assert.equal(output.regions[0].from,1);
+  assert.equal(output.regions[0].frame,'+1');
+  const events=B.impacts(B.align(template,'TACCGGCTGACTGGTTTGCAAATT'),1,'template');
+  assert.deepEqual(events.map(e=>e.kind),['Synonymous','Missense','Nonsense']);
+  assert.equal(events[2].codons[1].rna,'UGA');
+  assert.equal(B.impacts(B.align('TACCGA','TACTTTCGG'),1,'template').at(-1).kind,'Synonymous');
+});

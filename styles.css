@@ -770,3 +770,31 @@ loadExample('coding');
 
 .whyShort { font-size:15px; margin:1px 0 6px; color:var(--ink) }
 .whyShort .term { margin-left:4px }
+
+/* The two strand choices keep the same left-to-right input positions. */
+.strandBar { display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; margin:13px 0 17px }
+.strandChoice { display:flex; gap:3px; padding:4px; border:1px solid #d9e6e1; background:#eef5f2; border-radius:12px }
+.strandChoice button { min-height:34px; padding:6px 12px; gap:8px; color:#385e57 }
+.strandChoice button span { font-size:13px; font-weight:550; white-space:nowrap }
+.strandChoice button[aria-pressed=true],.strandChoice button[aria-pressed=true]:hover { color:white; background:#006d59 }
+#strandRule { color:var(--muted); font-size:14px; flex:1 1 285px; line-height:1.45 }
+.strandBar + .editorHint { margin-top:-5px }
+.tripletLine.labels small { display:block; font-size:12px; line-height:1.25; white-space:nowrap }
+.tripletLine.labels span { line-height:1.25; font-weight:600; font-size:13px }
+.strandTeaching { display:flex; flex-wrap:wrap; align-items:center; gap:3px 12px; margin-top:12px; color:#45625d; font-size:14px }
+.strandTeaching button { min-height:28px }
+@media(max-width:760px) {
+  .strandBar { gap:8px; margin:11px 0 14px }
+  .strandChoice { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100% }
+  .strandChoice button { gap:4px; flex-wrap:wrap; padding:7px 2px; min-height:40px }
+  #strandRule { font-size:14px }
+  .tripletLine.labels span { font-size:12px }
+  .tripletLine.labels small { font-size:11px }
+}
+@media(max-width:450px) {
+  .strandChoice button { flex-direction:column; font-size:13px; gap:0 }
+  .strandChoice button span { font-size:12px }
+  .strandTeaching { font-size:13px }
+  .triplet div { flex-wrap:wrap }
+}
+

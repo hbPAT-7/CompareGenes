@@ -12,6 +12,11 @@ const examples = {
   rna:['AUG GCU UAA','']
 };
 let changes=[], selectedImpact=0, filterKind='', columnMap=new Map();
+let strand='coding';
+const strandLabel=()=>strand==='coding'?'Coding DNA · 5′ → 3′':'Template DNA · 3′ → 5′';
+const strandRule=()=>strand==='coding'
+  ? 'Coding DNA matches the mRNA except that T becomes U.'
+  : 'The template pairs with mRNA. A gives U, T gives A, C gives G and G gives C.';
 let records=[], whole=null, active=null, frame=1, view='impact', timer;
 let undoState=null;
 let origins={}, inputLabels={}, pending, customProteins=['',''];
@@ -71,8 +76,9 @@ const intro = (heading,desc) => `<h2>${heading}</h2><p>${desc}</p>`;
 function readInput(id) {
   const field=$(id), raw=field.value, label=title(id);
   let dna='', name=inputLabels[id] || '', error='';
-  const isRNA=/U/i.test(raw.replace(/^>.*$/gm,''));
+  const isRNA=/U/i.test(raw.replace(/^[ \t]*>.*$/gm,''));
   try {
+    if (isRNA && strand==='template') throw Error('Template DNA uses T. For mRNA with U, choose Coding DNA above.');
     if (raw.trim().startsWith('>')) {
       const [record]=Bio.fasta(raw,1);
       dna=record.dna; name=record.name;
@@ -84,14 +90,19 @@ function readInput(id) {
   $(id+'Count').textContent=error?'Check input':(dna?(isRNA?'RNA':'DNA')+' · ':'')+dna.length+(dna.length===1?' base':' bases');
   const out=$(id+'Output');
   out.innerHTML=dna ? recordInfo+
-    output(id+'RNA','RNA · 5′ → 3′',Bio.rna(dna),'Copy RNA',true)+
-    output(id+'Reverse','Reverse complement · 5′ → 3′',Bio.reverseComplement(dna),'Copy DNA') : '';
-  return dna ? {id,label,dna,name,...Bio.analyzeSequence(dna,frame)} : null;
+    output(id+'RNA','mRNA · 5′ → 3′',Bio.rna(dna,strand),'Copy RNA',true)+
+    (strand==='coding' ? output(id+'Reverse','Reverse complement · 5′ → 3′',Bio.reverseComplement(dna),'Copy DNA')
+      : output(id+'Reverse','Paired coding DNA · 5′ → 3′',Bio.complement(dna),'Copy DNA')) : '';
+  return dna ? {id,label,dna,name,isRNA,...Bio.analyzeSequence(dna,frame,strand)} : null;
 }
 
-function update() {
+function update({keepPosition=false}={}) {
   clearTimeout(pending);pending=null;
-  Learn.reset();
+  const previous=keepPosition?changes[selectedImpact]?.columns[0]:undefined;
+  if (!keepPosition) Learn.reset();
+  $('codingChoice').setAttribute('aria-pressed',String(strand==='coding'));
+  $('templateChoice').setAttribute('aria-pressed',String(strand==='template'));
+  $('strandRule').textContent=strandRule()+(strand==='coding'?' You can also enter mRNA here.':' Use A, C, G and T in both boxes.');
   if (undoState && sides.some(id=>$(id).value)) {
     undoState=null;
     $('undoClear').hidden=true;
@@ -104,21 +115,34 @@ function update() {
   const two=records.length===2;
   whole=two ? Bio.align(records[0].dna,records[1].dna) : null;
   counts=whole?Bio.mutationCounts(whole):null;
-  changes=whole?Bio.impacts(whole,frame):[];
+  changes=whole?Bio.impacts(whole,frame,strand):[];
   selectedImpact=0; filterKind='';
   columnMap=new Map();
   changes.forEach((event,index)=>event.columns.forEach(k=>columnMap.set(k,index)));
+  if (previous!==undefined) selectedImpact=columnMap.get(previous)??0;
   const positional=$('mode').querySelector('option[value="position"]');
   positional.disabled=two && records[0].dna.length!==records[1].dna.length;
   if (positional.disabled && $('mode').value==='position') $('mode').value='global';
   $('context').textContent=two?'Start grouping both sequences in threes at this base.':'Start grouping letters in threes at this base.';
   renderDashboard();
   renderStudy();
+  if (keepPosition) highlightImpact(true);
+}
+
+function chooseStrand(value,fromLesson=false) {
+  if (value===strand || !['coding','template'].includes(value)) return;
+  strand=value;
+  update({keepPosition:true});
+  if (fromLesson) {
+    const button=$('lesson').querySelector('[data-strand]');
+    (button||$('lesson')).focus({preventScroll:true});
+    $('lesson').scrollIntoView({block:'nearest'});
+  }
 }
 
 function loadExample(key) {
   if(!examples[key]) return;
-  inputLabels={}; treeView='pair';
+  inputLabels={}; treeView='pair'; strand='coding';
   const example={coding:'Coding changes',original:'Original DNA pair',gap:'Single insertion',rna:'mRNA translation'}[key];
   origins={reference:{example},sample:{example}};
   [$('reference').value,$('sample').value]=examples[key];
@@ -182,7 +206,7 @@ function renderOverview() {
     metric('Alignment score',active?.score??'—',scope,'data-jump="dashboard"')
   ].join('');
   $('overviewSummary').innerHTML=records.length ? summaryTable()+
-    `<p class="small">Protein length uses frame +${frame} and excludes stop. ORFs span all six frames.</p>` :
+    `<p class="small">${strandLabel()}. Protein length uses frame +${frame} and excludes stop. ORFs span all six frames.</p>` :
     '<p>Enter DNA or mRNA to see length, GC content, open reading frames and protein length.</p>';
   renderPreview();
 }
@@ -252,8 +276,8 @@ function impactDetail(e) {
     const letters=value=>Array.from(value,(b,i)=>c.dna[i]===e.codons[1-index].dna[i]?b:'<mark>'+b+'</mark>').join('');
     return `<div class="triplet">
       <small>${index?'Sample':'Reference'} · Codon ${c.number}</small>
-      <div><span>DNA</span><code>${letters(c.dna)}</code></div>
-      <div><span>RNA</span><code>${letters(Bio.rna(c.dna))}</code></div>
+      <div><span>${strand==='coding'?'Coding':'Template'}</span><code>${letters(c.dna)}</code></div>
+      <div><span>mRNA</span><code>${letters(c.rna)}</code></div>
       <strong>${c.name}</strong>
     </div>`;
   });
@@ -264,7 +288,7 @@ function impactsPanel() {
   let html=`<div class="row"><h2>Mutation Impact Explorer</h2>${changes.length?
     `<select id="kindFilter" aria-label="Filter mutation types"><option value="">All changes (${changes.length})</option>
       ${[...new Set(changes.map(e=>e.kind))].map(kind=>`<option ${filterKind===kind?'selected':''} value="${kind}">${kind} (${changes.filter(e=>e.kind===kind).length})</option>`).join('')}</select>`:''}</div>
-      <p>Full global alignment · Frame +${frame} · Standard code. Changes in a single codon are interpreted together.</p>`;
+      <p>${strandLabel()} · mRNA 5′ → 3′ · Full global alignment · Frame +${frame}. Changes in a single codon are interpreted together.</p>`;
   if (!whole) return html+'<p>Add a reference and sample to classify differences. Choose Proteins &amp; codons to translate a single sequence.</p>';
   if (!changes.length) return html+'<div class="box">The normalized sequences match at every position.</div>';
   const filtered=visibleImpacts();
@@ -332,20 +356,20 @@ function focusChange(index,locate=false,fromMap=false) {
 }
 
 function strandsPanel() {
-  return intro('DNA & RNA','Read the coding DNA and RNA from 5′ to 3′. RNA uses U in place of T. On the opposite DNA strand, A pairs with T and C pairs with G. The reverse complement reads that strand in its own 5′ to 3′ direction. GC content is (G + C) divided by length.')+
+  return intro('DNA & RNA',strandLabel()+'. '+strandRule()+' The counts describe the letters in the input. GC content is the percentage of G and C bases.')+
     pair(r=>`<section><h3>${r.label} · ${pct(r.stats.gc)} GC</h3>
       <div>${Array.from(Bio.bases,b=>{
         const n=r.stats.counts[b],f=n/r.dna.length;
         return `<div class="bar"><b>${b}</b><div class="track"><i style="width:${f*100}%"></i></div><span>${n}</span><span>${pct(f)}</span></div>`;
       }).join('')}</div>
-      ${output(r.id+'DNA','Coding DNA · 5′ → 3′',r.dna)}
-      ${output(r.id+'Comp','Complement · 3′ → 5′',Bio.complement(r.dna))}
-      ${output(r.id+'RC','Reverse complement · 5′ → 3′',Bio.reverseComplement(r.dna))}
-      ${output(r.id+'MRNA','mRNA · 5′ → 3′',Bio.rna(r.dna),'Copy RNA',true)}</section>`);
+      ${output(r.id+'DNA','Coding DNA · 5′ → 3′',r.coding)}
+      ${output(r.id+'Comp','Template DNA · Complement 3′ → 5′',Bio.complement(r.coding))}
+      ${output(r.id+'MRNA','mRNA · 5′ → 3′',Bio.rna(r.coding),'Copy RNA',true)}
+      ${output(r.id+'RC','Reverse complement of coding DNA · 5′ → 3′',Bio.reverseComplement(r.coding))}</section>`);
 }
 
 function proteinPanel() {
-  const description=standard+frame+'. Each group of three RNA letters (a codon) tells the cell which amino acid to add or when to stop. The single letter below each codon stands for its amino acid. This preview reads from your chosen base even without a start signal. Stop adds no amino acid.';
+  const description=strandLabel()+' · '+standard+frame+'. Each group of three RNA letters (a codon) tells the cell which amino acid to add or when to stop. The single letter below each codon stands for its amino acid. This preview reads from your chosen base even without a start signal. Stop adds no amino acid.';
   let html=intro('Protein translation',description);
   html+=pair(r=>{
     const t=r.translated;
@@ -392,7 +416,7 @@ function customComparison() {
   showProteins($('customResult'),...values);
 }
 function orfPanel() {
-  return intro('Open reading frames','An open reading frame (ORF) is a possible place to make a protein. We look for ATG followed by a stop in the same groups of three. We check three starting offsets on both strands. Positions include the stop and count backward on the opposite strand. A match alone cannot prove a cell makes this protein.')+
+  return intro('Open reading frames',(strand==='template'?'Positive frames use the coding strand paired with your template. ':'')+'An open reading frame (ORF) is a possible place to make a protein. We look for ATG followed by a stop in the same groups of three. We check three starting offsets on both strands. Positions include the stop and count backward on the opposite strand. A match alone cannot prove a cell makes this protein.')+
     records.map(r=>{
       const found=r.regions;
       const rows=found.map((o,i)=>row(o.frame,o.from+' → '+o.to,o.stop,o.length,
@@ -515,7 +539,7 @@ $('treeFile').onchange=e=>loadFile(e.target,'family','treeError');
 $('importConfirm').onclick=()=>{
   try {
     const raw=$('fastaText').value;
-    const data=Bio.fasta(raw);
+    const data=Bio.fasta(raw,12,Bio.MAX,true);
     const target=$('importTarget').value;
     if (target==='tree' || data.length>2) {
       if (data.length<2 || data.some(r=>r.dna.length>1000)) throw Error('Phylogeny needs 2–12 records of up to 1,000 bases each.');
@@ -524,9 +548,10 @@ $('importConfirm').onclick=()=>{
       selectPanel('tree'); buildTree();
       $('phylogeny').scrollIntoView({block:'start'});
     } else {
+      if (strand==='template' && data.some(r=>r.input.includes('U'))) throw Error('Choose Coding DNA to import mRNA containing U.');
       const targets=target==='sample'?['sample','reference']:sides;
       data.forEach((r,i)=>{
-        $(targets[i]).value=r.dna;
+        $(targets[i]).value=r.input;
         inputLabels[targets[i]]=r.name; delete origins[targets[i]]; treeView='pair';
       });
       $('importer').close();
@@ -568,10 +593,11 @@ $('ncbiForm').onsubmit=async event=>{
     const [record]=Bio.fasta(raw,1);
     if (record.dna.length>end-start+1) throw Error('The response exceeds the requested range.');
     if (controller.signal.aborted || !$('fetcher').open) return;
-    $(target).value=record.dna;
+    const reversed=strand==='template';
+    $(target).value=reversed?Array.from(record.dna).reverse().join(''):record.dna;
     inputLabels[target]=record.name; treeView='pair';
     const accession=record.name.split(/[:\s]/)[0];
-    origins[target]={accession,start,end:start+record.dna.length-1,date:new Date().toISOString().slice(0,10)};
+    origins[target]={accession,reversed,start,end:start+record.dna.length-1,date:new Date().toISOString().slice(0,10)};
     if(view==='tree') view='impact';
     $('fetcher').close();update();
     toast('Loaded '+record.dna.length+' bases from NCBI');
@@ -587,7 +613,7 @@ $('ncbiForm').onsubmit=async event=>{
   }
 };
 function blastPreview() {
-  const seq=getRecord($('blastTarget').value)?.dna||'';
+  const seq=getRecord($('blastTarget').value)?.coding||'';
   $('query').value=seq;
   $('blastSubmit').disabled=$('backupCopy').disabled=!seq;
 }
@@ -599,7 +625,7 @@ function provenance(r) {
   if (!ref) return r.name ? 'FASTA · '+esc(r.name) : 'Entered locally';
   if (ref.example) return 'Synthetic example · '+esc(ref.example);
   const href='https://www.ncbi.nlm.nih.gov/nuccore/'+encodeURIComponent(ref.accession);
-  return `<a href="${href}" target="_blank" rel="noopener noreferrer">NCBI · ${esc(ref.accession)} ↗</a> · bases ${ref.start}–${ref.end} · retrieved ${ref.date}`;
+  return `<a href="${href}" target="_blank" rel="noopener noreferrer">NCBI · ${esc(ref.accession)} ↗</a> · bases ${ref.start}–${ref.end} · retrieved ${ref.date}${ref.reversed?' · displayed in reverse order':''}`;
 }
 function references() {
   return `<ul class="sources">${records.map(r=>`<li><b>${r.label}</b> · ${provenance(r)}</li>`).join('')}
@@ -629,7 +655,8 @@ function makeReport() {
   const rows=records.map(r=>row(r.label,r.dna.length,pct(r.stats.gc),r.regions.length,r.translated.protein.length,r.translated.stop??'None')).join('');
   let body=`<header>GeneCompare · ${new Date().toISOString().slice(0,10)} UTC</header>
     <h1>Sequence analysis report</h1>
-    <p>Frame +${frame} · 5′ to 3′ coding DNA · Standard code · First stop ends translation.</p>
+    <p>${strandLabel()} · Frame +${frame} · Standard code · First stop ends translation.</p>
+    <p>${strandRule()} Positive ORF frames use coding DNA from 5′ to 3′.</p>
     ${rows?table(['Sequence','Length (nt)','GC','ORFs','Protein (aa)','Stop base'],rows):''}`;
   if (whole) {
     const window=active.length ? 'Reference '+Bio.range(active.startA,active.endA)+' · Sample '+Bio.range(active.startB,active.endB) : 'No aligned interval';
@@ -649,7 +676,9 @@ function makeReport() {
     const t=r.translated;
     body+=`<h2>${r.label} sequence</h2><p>${provenance(r)}</p>
       <p>${Object.entries(r.stats.counts).map(([b,n])=>b+' '+n).join(' · ')}</p>
-      <h3>DNA</h3><code>${r.dna}</code><h3>mRNA</h3><code>${Bio.rna(r.dna)}</code>
+      <h3>${strandLabel()}</h3><code>${r.dna}</code>
+      ${strand==='template'?' <h3>Paired coding DNA · 5′ → 3′</h3><code>'+r.coding+'</code>':''}
+      <h3>mRNA · 5′ → 3′</h3><code>${Bio.rna(r.coding)}</code>
       <h3>Protein</h3><code>${t.protein||'No translated residues'}</code>
       <h3>Complete ORFs</h3>${r.regions.length?table(['Frame','First base','Last base','Stop','Length (aa)'],
         r.regions.map(o=>row(o.frame,o.from,o.to,o.stop,o.length)).join('')):'<p>None found.</p>'}`;
@@ -676,6 +705,10 @@ $('saveReport').onclick=()=>{
 function openDialog(id) {
   if(pending) {clearTimeout(pending);pending=null;update();}
   if(id==='glossary') return Learn.showWords();
+  if(id==='importer') $('importStrand').textContent='Current input setting · '+strandLabel()+'. Check the order of the letters in your file.';
+  if(id==='fetcher') $('fetchStrand').textContent=strand==='template'
+    ? 'Template DNA selected. We will reverse the order of the retrieved letters to show the record from 3′ to 5′.'
+    : 'Coding DNA selected. We will keep the record in its original 5′ to 3′ order.';
   if(id==='sources') $('sourceList').innerHTML=references();
   if(id==='blast') {
     update();
@@ -690,6 +723,7 @@ document.addEventListener('click',event=>{
   const button=event.target.closest('button');
   if (!button) return;
   const data=button.dataset;
+  if (data.strand) return chooseStrand(data.strand,data.lesson!==undefined);
   if (data.impact!==undefined) {
     const name=button.textContent;
     focusChange(Number(data.impact),data.locate!==undefined,data.column!==undefined || data.explain!==undefined);
@@ -722,7 +756,7 @@ for(const id of sides) {
 $('examples').onchange=e=>loadExample(e.target.value);
 $('clear').onclick=()=>{
   if (sides.some(id=>$(id).value) || $('family').value || $('fastaText').value || customProteins.some(Boolean)) {
-    undoState={values:sides.map(id=>$(id).value),origins,inputLabels,treeSet,treeView,view,customProteins,
+    undoState={values:sides.map(id=>$(id).value),origins,inputLabels,treeSet,treeView,view,customProteins,strand,
       family:$('family').value,raw:$('fastaText').value,frame:$('frame').value,mode:$('mode').value};
     $('undoClear').hidden=false;
   }
@@ -739,7 +773,7 @@ $('undoClear').onclick=()=>{
   origins=saved.origins;inputLabels=saved.inputLabels;customProteins=saved.customProteins;
   $('family').value=saved.family; $('fastaText').value=saved.raw;
   if(saved.treeSet) buildTree();
-  treeView=saved.treeView;view=saved.view;
+  treeView=saved.treeView;view=saved.view;strand=saved.strand;
   $('frame').value=saved.frame;$('mode').value=saved.mode;
   update();$('reference').focus();
 };

@@ -6,10 +6,10 @@
   <meta name="referrer" content="no-referrer">
   <meta name="description" content="Compare DNA and mRNA, explore codon changes and reading frames, and view protein products. A local, educational sequence analysis dashboard.">
   <title>GeneCompare · Sequence analysis dashboard</title>
-  <link rel="stylesheet" href="styles.css?v=6">
-  <script defer src="biology.js?v=6"></script>
-  <script defer src="learn.js?v=6"></script>
-  <script defer src="app.js?v=6"></script>
+  <link rel="stylesheet" href="styles.css?v=7">
+  <script defer src="biology.js?v=7"></script>
+  <script defer src="learn.js?v=7"></script>
+  <script defer src="app.js?v=7"></script>
 </head>
 <body data-level="learn">
 <a class="skip" href="#editor">Skip to sequences</a>
@@ -67,8 +67,14 @@
         </select>
       </div>
     </div>
-    <p class="editorHint learnOnly" id="hint">Try the example below or type your own letters. Use A, C, G and T for DNA or swap T for U in RNA.</p>
-    <p class="editorHint advancedOnly">Use coding DNA or mRNA, 5′ to 3′. Paste one FASTA record per box or import a file. Each box holds up to 2,000 bases.</p>
+    <div class="strandBar">
+      <div class="strandChoice" role="group" aria-label="DNA strand for both inputs" aria-describedby="strandRule">
+        <button type="button" id="codingChoice" data-strand="coding" aria-pressed="true">Coding DNA <span>5′ → 3′</span></button>
+        <button type="button" id="templateChoice" data-strand="template" aria-pressed="false">Template DNA <span>3′ → 5′</span></button>
+      </div>
+      <p id="strandRule" aria-live="polite"></p>
+    </div>
+    <p class="editorHint advancedOnly">The strand choice applies to both boxes. Paste one FASTA record per box or import a file. Each box holds up to 2,000 bases.</p>
     <div class="pair" id="inputs">
       <section class="field" id="referenceField">
         <div class="row"><label for="reference">Reference <small class="learnOnly">· starting sequence</small></label><span class="count" id="referenceCount"></span></div>
@@ -177,6 +183,7 @@
 <dialog id="importer" aria-labelledby="importHeading">
   <div class="row"><h2 id="importHeading">Import FASTA</h2><button data-close>Close</button></div>
   <p>FASTA gives each sequence a name on a line starting with &gt;. Choose a file or paste that text. A single record fills the selected field. Two records replace both inputs. Larger sets open in Phylogeny.</p>
+  <p class="small" id="importStrand"></p>
   <label for="file">Local file</label>
   <input type="file" id="file" accept=".fasta,.fa,.fna,.ffn,.txt,.fas">
   <label for="fastaText">FASTA text</label>
@@ -190,6 +197,7 @@
 <dialog id="fetcher" aria-labelledby="fetchHeading">
   <div class="row"><h2 id="fetchHeading">NCBI nucleotide lookup</h2><button data-close>Close</button></div>
   <p>Find part of a sequence in the public NCBI database using its ID (accession). Only the accession and range go to NCBI. Check the record’s strand and coding boundaries before interpreting it.</p>
+  <p id="fetchStrand"></p>
   <form id="ncbiForm">
     <label for="accession">Nucleotide accession</label>
     <input type="text" id="accession" autocomplete="off" placeholder="NM_000518.5" maxlength="32" required>
@@ -212,7 +220,7 @@
     <input type="hidden" name="PAGE" value="MegaBlast">
     <label for="blastTarget">Sequence to share</label>
     <select id="blastTarget"></select>
-    <label for="query">DNA sent to NCBI</label>
+    <label for="query">Coding DNA sent to NCBI · 5′ → 3′</label>
     <textarea id="query" name="QUERY" rows="4" readonly></textarea>
     <div class="tools"><button class="primary" id="blastSubmit">Send to NCBI BLAST ↗</button>
       <button type="button" id="backupCopy" class="outline">Copy DNA</button></div>
@@ -227,14 +235,21 @@
     <li><b>Follow the three letters.</b> Read from DNA to messenger RNA (mRNA) to the amino acid. Compare the two rows, then try the quick check.</li>
     <li><b>Try your own question.</b> What if you change the sample’s last A in the fourth group (position 12) back to G? Look at the protein lengths again.</li>
   </ol>
-  <p>To explore just one sequence, choose <b>Clear</b> and paste DNA or mRNA into one box. Start at the 5′ end of the coding strand. Leave out numbers. Spaces and line breaks are fine. The limit is 2,000 bases per box.</p>
+  <details><summary>Why can GCT give GCU or CGA?</summary>
+    <p>The two strands of DNA run in opposite directions. The small numbers label their ends. A cell reads the template from 3′ to 5′ and builds mRNA from 5′ to 3′.</p>
+    <p><b>Coding DNA</b> matches the message except that RNA uses U instead of T. So 5′-GCT-3′ gives 5′-GCU-3′, and 5′-GCC-3′ gives 5′-GCC-3′. Both specify alanine.</p>
+    <p><b>Template DNA</b> pairs with the message. So 3′-GCT-5′ gives 5′-CGA-3′, and 3′-GCC-5′ gives 5′-CGG-3′. Both specify arginine.</p>
+    <p>Switching the buttons treats the same letters as different inputs. For one DNA molecule, coding 5′-GCT-3′ pairs with template 3′-CGA-5′. Both describe the same mRNA, 5′-GCU-3′.</p>
+    <p>If your template is written 5′ to 3′, reverse the order of the letters before entering it as template DNA.</p>
+  </details>
+  <p>To explore just one sequence, choose <b>Clear</b> and paste DNA or mRNA into one box. Use <b>Coding DNA</b> for mRNA written 5′ to 3′. Leave out numbers. Spaces and line breaks are fine. The limit is 2,000 bases per box.</p>
   <p><b>Advanced</b> keeps your sequences. Use it to upload FASTA files, choose a reading frame, see every measurement or save a report. Choose <b>Learn</b> to return to the guided comparison.</p>
   <details><summary>How does the app score a match?</summary>
     <p>Global alignment compares the full sequences. Local alignment finds the best matching region. Position by position compares letters at the same position without adding gaps. A match scores +2, a mismatch −1 and a gap −2. Different alignments can tie.</p>
     <p>Similarity is the fraction of columns that match, including gaps in the total. Each substitution counts as one mutation event. A run of inserted or deleted letters counts as one event. The event count always uses the full sequences.</p>
   </details>
   <details><summary>What can the results tell me?</summary>
-    <p>The app groups letters starting at the selected base and stops at the first stop codon. This assumes a coding sequence in the right direction and frame. Real cells also control where and when they make proteins. A predicted change alone cannot tell you how a protein works or whether it affects health.</p>
+    <p>The app groups letters starting at the selected base and stops at the first stop codon. This assumes a protein-coding region in the right direction and frame. Real cells also control where and when they make proteins. A predicted change alone cannot tell you how a protein works or whether it affects health.</p>
   </details>
   <button class="outline" data-dialog="glossary">Open glossary</button>
 </dialog>

@@ -6,7 +6,15 @@ const Bio = (() => {
   const pairs = {A:'T', C:'G', G:'C', T:'A'};
   const complement = dna => Array.from(dna, b => pairs[b]).join('');
   const reverseComplement = dna => complement(dna).split('').reverse().join('');
-  const rna = dna => dna.replaceAll('T', 'U');
+  // Both input choices follow the order of transcription on the page.
+  // The template already runs 3′ to 5′, so pair bases without reversing.
+  function asCoding(dna, strand='coding') {
+    if (strand==='coding') return dna;
+    if (strand!=='template') throw Error('Choose coding or template DNA.');
+    if (dna.includes('U')) throw Error('Template DNA uses T. For mRNA with U, choose Coding DNA.');
+    return complement(dna);
+  }
+  const rna = (dna,strand) => asCoding(dna,strand).replaceAll('T', 'U');
 
   // Standard genetic code, NCBI table 1. Order within each codon is T, C, A, G.
   const names = {
@@ -56,10 +64,12 @@ const Bio = (() => {
 
   // Walk an end-to-end alignment. Group substitutions in one reference codon.
   // Coordinates in this function are zero-based until formatted for the reader.
-  function impacts(alignment, frame = 1) {
+  function impacts(alignment, frame = 1, strand='coding') {
     const {top, bottom} = alignment;
     const a = top.replaceAll('-', ''), b = bottom.replaceAll('-', '');
-    const left = translate(a, frame), right = translate(b, frame);
+    // Keep input letters for coordinates and alignment. Use coding letters for meaning.
+    const codingA=asCoding(a,strand), codingB=asCoding(b,strand);
+    const left = translate(codingA,frame), right = translate(codingB,frame);
     const offset = frame - 1;
     const endA = left.stop ? left.stop+2 : a.length;
     const endB = right.stop ? right.stop+2 : b.length;
@@ -108,7 +118,7 @@ const Bio = (() => {
           positions[start+1]!==other+1 || positions[start+2]!==other+2)
         return unresolved('A gap disrupts this codon or shifts its frame. Check the translated products.');
       const x=a.slice(start,start+3), y=b.slice(other,other+3);
-      const oldAA=code[x], newAA=code[y];
+      const oldAA=code[codingA.slice(start,start+3)], newAA=code[codingB.slice(other,other+3)];
       let kind, effect;
       if (oldAA==='*' && newAA==='*') {
         kind='Stop retained'; effect='Both codons signal termination.';
@@ -120,10 +130,10 @@ const Bio = (() => {
         kind='Synonymous'; effect='The codon changes but encodes the same amino acid.';
       } else {
         kind='Missense'; effect='The amino acid changes. The effect on protein function is unknown.';
-        if (start===offset && x==='ATG') effect+=' If this is the start codon, initiation may also change.';
+        if (start===offset && oldAA==='M') effect+=' If this is the start codon, initiation may also change.';
       }
       const codons=[{dna:x,start,aa:oldAA},{dna:y,start:other,aa:newAA}].map(c=>({
-        dna:c.dna, number:(c.start-offset)/3+1, name:names[c.aa], position:c.start+1
+        dna:c.dna, rna:rna(c.dna,strand), number:(c.start-offset)/3+1, name:names[c.aa], position:c.start+1
       }));
       return {...base,kind,effect,codons,detail:x+' → '+y,amino:names[oldAA]+' → '+names[newAA]};
     });
@@ -156,7 +166,7 @@ const Bio = (() => {
   }
 
   // Parse the entire FASTA before replacing any input. Headers stay plain text.
-  function fasta(text, maxRecords=12, maxBases=MAX) {
+  function fasta(text, maxRecords=12, maxBases=MAX, keepInput=false) {
     const lines = text.trim().split(/\r\n?|\n/);
     const records=[];
     for (const raw of lines) {
@@ -177,7 +187,7 @@ const Bio = (() => {
       try {
         const dna=normalize(sequence,maxBases);
         if (!dna) throw Error('This record is empty.');
-        return {name,dna};
+        return keepInput ? {name,dna,input:/U/i.test(sequence)?rna(dna):dna} : {name,dna};
       } catch (e) { throw Error('Record '+(index+1)+'. '+e.message); }
     });
   }
@@ -299,8 +309,9 @@ const Bio = (() => {
     return {...counts, total:counts.substitutions+counts.insertions+counts.deletions};
   }
 
-  function analyzeSequence(dna,frame) {
-    return {stats:composition(dna),translated:translate(dna,frame),regions:orfs(dna)};
+  function analyzeSequence(dna,frame,strand='coding') {
+    const coding=asCoding(dna,strand);
+    return {coding,stats:composition(dna),translated:translate(coding,frame),regions:orfs(coding)};
   }
 
   // A two-leaf UPGMA tree has one join at half the full alignment distance.
@@ -313,6 +324,6 @@ const Bio = (() => {
   }
 
 
-  return {MAX, analyzeSequence, mutationCounts, pairTree, fetchURL, tree, align, range, impacts, orfs, fasta, bases, names, code, normalize, complement, reverseComplement, rna, translate, composition};
+  return {MAX, asCoding, analyzeSequence, mutationCounts, pairTree, fetchURL, tree, align, range, impacts, orfs, fasta, bases, names, code, normalize, complement, reverseComplement, rna, translate, composition};
 })();
 if (typeof module !== 'undefined') module.exports = Bio;

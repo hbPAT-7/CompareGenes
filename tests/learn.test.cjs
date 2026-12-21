@@ -133,3 +133,46 @@ test('narrow alignment rows keep all the positions and all three pairs of button
     assert.ok(baseWidth>=24);
   }
 });
+
+test('student can switch the highlighted DNA triplets without retyping or losing the selection',()=>{
+  const {nodes,click,lesson,context}=classroom();
+  assert.match(lesson(),/GCU and GCC/);
+  const sample=nodes.sample.value;
+  click({strand:'template',lesson:''});
+  assert.match(lesson(),/CGA and CGG/);
+  assert.match(lesson(),/Arginine/);
+  assert.equal(nodes.sample.value,sample);
+  click({move:'1'});
+  assert.match(lesson(),/Codon 3 · base 9/);
+  click({strand:'coding',lesson:''});
+  assert.match(lesson(),/Codon 3 · base 9/);
+  assert.match(lesson(),/Missense/);
+  click({strand:'template'});
+  nodes.fullView.onclick();
+  assert.match(nodes.study.innerHTML,/Template DNA · 3′ → 5′/);
+  assert.match(nodes.study.innerHTML,/Arginine → Arginine/);
+  assert.match(context.makeReport(),/Template DNA · 3′ → 5′/);
+  assert.match(context.makeReport(),/UACCGA/);
+  assert.match(context.makeReport(),/UACCGG/);
+  nodes.clear.onclick();nodes.undoClear.onclick();
+  assert.match(nodes.strandRule.textContent,/template pairs/);
+});
+
+test('template mode reads each sequence in the entered order and protects mRNA input',()=>{
+  const {nodes,click,lesson,context}=classroom();
+  nodes.clear.onclick();
+  nodes.reference.value='GCT';nodes.reference.oninput();
+  click({strand:'template'});
+  assert.match(lesson(),/Arginine/);
+  assert.match(nodes.referenceOutput.innerHTML,/CGA/);
+  nodes.reference.value='>U in the header only\nGCC';nodes.reference.oninput();
+  assert.match(nodes.referenceOutput.innerHTML,/CGG/);
+  nodes.reference.value='>RNA\nGCU';nodes.reference.oninput();
+  assert.match(nodes.referenceError.textContent,/choose Coding DNA/);
+  assert.equal(nodes.learnReport.disabled,true);
+  click({strand:'coding'});
+  assert.match(lesson(),/Alanine/);
+  assert.doesNotMatch(lesson(),/Try template DNA/);
+  context.loadExample('coding');
+  assert.match(lesson(),/GCU and GCC/);
+});
