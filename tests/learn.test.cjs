@@ -106,3 +106,30 @@ test('glossary supports partial words and empty searches',()=>{
   nodes.termSearch.oninput({target:{value:''}});
   assert.match(nodes.terms.innerHTML,/Reading frame/);
 });
+
+test('link the shorter prediction to its actual stop and remove the link after an edit',()=>{
+  const {nodes,click,lesson}=classroom();
+  assert.match(lesson(),/See base 12/);
+  click({impact:'2',explain:''});
+  assert.match(lesson(),/Earlier stop signal/);
+  assert.doesNotMatch(lesson(),/See base 12/);
+  const s=nodes.sample.value;
+  nodes.sample.value=s.slice(0,11)+'G'+s.slice(12);
+  nodes.sample.oninput();
+  assert.match(lesson(),/Sample 7 amino acids/);
+  assert.doesNotMatch(lesson(),/stop early/);
+});
+
+test('narrow alignment rows keep all the positions and all three pairs of buttons',()=>{
+  const {nodes,context}=classroom();
+  for(const width of [240,280,320,375,420,550,1080]) {
+    nodes.dnaMap.clientWidth=width;
+    context.drawMatrix(nodes.dnaMap,vm.runInContext('whole',context));
+    const map=nodes.dnaMap.innerHTML;
+    assert.equal((map.match(/class="pos /g)||[]).length,24);
+    assert.equal((map.match(/class="baseButton/g)||[]).length,6);
+    const cols=Number(/repeat\((\d+),/.exec(map)[1]);
+    const baseWidth=(width-(width<480?60:76)-cols*3)/cols;
+    assert.ok(baseWidth>=24);
+  }
+});

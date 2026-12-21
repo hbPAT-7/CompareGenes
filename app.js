@@ -692,7 +692,7 @@ document.addEventListener('click',event=>{
   const data=button.dataset;
   if (data.impact!==undefined) {
     const name=button.textContent;
-    focusChange(Number(data.impact),data.locate!==undefined,data.column!==undefined);
+    focusChange(Number(data.impact),data.locate!==undefined,data.column!==undefined || data.explain!==undefined);
     if (['Next →','← Prev'].includes(name)) {
       const nav=Array.from(document.querySelectorAll('.stepper button'));
       const target=nav.find(b=>b.textContent===name&&!b.disabled)||nav.find(b=>!b.disabled);
