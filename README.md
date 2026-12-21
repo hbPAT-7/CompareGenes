@@ -15,6 +15,21 @@ The site opens in **Learn** with a made-up example. No account or files are need
 
 Use **Advanced** to see all the measurements, open a file or change the reading frame. Switching views keeps your inputs. Learn compares the whole sequences and uses the selected reading frame. Returning to Advanced restores the alignment method you were using.
 
+## Which DNA strand do I have?
+
+Choose a strand above the two input boxes. The labels show the direction to read from left to right. You can also switch strands beside the codon diagram. The letters you enter stay the same, and the app interprets both inputs using the new setting.
+
+| Input strand | GCT gives | GCC gives | What happens |
+| --- | --- | --- | --- |
+| Coding DNA 5′ → 3′ (default) | GCU · Alanine | GCC · Alanine | The mRNA matches coding DNA with U in place of T. |
+| Template DNA 3′ → 5′ | CGA · Arginine | CGG · Arginine | The mRNA pairs with the template. A gives U, T gives A, C gives G and G gives C. |
+
+These are different ways to interpret the same letters. On **one DNA molecule**, coding 5′-GCT-3′ pairs with template 3′-CGA-5′. Both describe the same mRNA, 5′-GCU-3′.
+
+The app always shows mRNA 5′ → 3′. If your template is written 5′ → 3′, reverse the order of its letters before entering it in template mode. For mRNA, choose **Coding DNA** and enter the RNA as written. Examples reset to the coding setting.
+
+The alignment, base counts and positions use the input letters. Translations and predicted effects follow the mRNA. Positive ORF frames start on the coding strand, and both strands are searched.
+
 ## Read the dashboard
 
 In **Advanced**, choose **See results** to see the results together. They update as you edit the sequences or change the reading frame.
@@ -41,8 +56,8 @@ The calculations describe possible coding consequences under the chosen assumpti
 
 ## Explore a sequence
 
-1. Choose **Clear**. Paste DNA or mRNA into either field, or choose **Import FASTA**. Use the 5′ → 3′ direction. Each field accepts up to 2,000 bases. Whitespace and letter case are ignored. Ambiguous bases, input gaps and mixed T/U alphabets are flagged.
-2. Read the RNA and reverse complement under the input. **DNA & RNA** shows the paired complement, all four counts, composition bars and GC percentage. Try `ATGC` to get complement `TACG`, reverse complement `GCAT` and RNA `AUGC`. RNA input is normalized to its coding DNA equivalent for DNA analysis.
+1. Choose **Clear**. Paste DNA or mRNA into either field, or choose **Import FASTA**. Check the direction on the selected strand button. Each field accepts up to 2,000 bases. Whitespace and letter case are ignored. Ambiguous bases, input gaps and mixed T/U alphabets are flagged.
+2. Read the RNA and reverse complement under the input. **DNA & RNA** shows the paired complement, all four counts, composition bars and GC percentage. In coding mode, try `ATGC` to get complement `TACG`, reverse complement `GCAT` and RNA `AUGC`. RNA input is normalized to its coding DNA equivalent for DNA analysis.
 3. Select a **reading frame**. Frames +1, +2 and +3 start at bases 1, 2 and 3, respectively, in both inputs. Supply a coding region in the correct orientation. GeneCompare does not splice introns or infer the coding boundaries.
 4. Open **Proteins & codons**. Translation uses the [NCBI standard genetic code](https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi#SG1) from the selected base through the first stop. The preview does not require AUG. Try `AUG GCU UAA` for Methionine – Alanine – Stop. Usage percentages count complete translated codons, including the first stop. Incomplete trailing bases are reported. Expand the manual comparison to enter two protein strings using the 20 standard one-letter codes.
 5. Open **ORF finder** to inspect complete ATG-to-stop candidates across all six frames, including nested starts. Each start ends at the next in-frame TAA, TAG or TGA. Coordinates are 1-based, include the stop, and decrease on the reverse strand. Length excludes the stop. The longest candidates appear first.
@@ -62,8 +77,8 @@ A match scores +2, a mismatch −1 and each gap column −2. Ties prefer the dia
 ## Files, databases and trees
 
 - **FASTA** supports wrapped lines. Upload or paste one record for one field, two to replace both, or 3–12 for a tree. Choose **Phylogeny only** to load a tree without replacing the pair. Files stay local. Use at most 1 MB per file.
-- **NCBI lookup** requests a 1-based inclusive range through [NCBI EFetch](https://www.ncbi.nlm.nih.gov/books/NBK25499/). Only the accession, range and request settings go to NCBI. If a browser blocks the request, use the FASTA link in the dialog and paste the record back into the app. Check the strand, feature coordinates and sequence type in the original record.
-- **BLAST** shows a preview of the selected DNA. Only **Send to NCBI BLAST** passes the sequence to [NCBI Nucleotide BLAST](https://blast.ncbi.nlm.nih.gov/Blast.cgi?PAGE_TYPE=BlastSearch&PROGRAM=blastn). Choose a database and run the search there. Results stay at NCBI. Avoid sending private data. If the query does not carry over, use the provided copy button.
+- **NCBI lookup** requests a 1-based inclusive range through [NCBI EFetch](https://www.ncbi.nlm.nih.gov/books/NBK25499/). The lookup keeps the returned order for coding DNA and reverses it for template DNA. This lets you read a template from 3′ to 5′. Manually pasted or imported sequences keep the order you supplied. Only the accession, range and request settings go to NCBI. If a browser blocks the request, use the FASTA link in the dialog and paste the record back into the app. Check the strand, feature coordinates and sequence type in the original record.
+- **BLAST** shows a preview of the selected DNA. Only **Send to NCBI BLAST** passes the displayed coding DNA to [NCBI Nucleotide BLAST](https://blast.ncbi.nlm.nih.gov/Blast.cgi?PAGE_TYPE=BlastSearch&PROGRAM=blastn). Choose a database and run the search there. Results stay at NCBI. Avoid sending private data. If the query does not carry over, use the provided copy button.
 - **Phylogeny** accepts 2–12 related sequences, up to 1,000 bases each, in the same orientation. Pairwise distances are one minus global alignment identity. UPGMA joins the nearest groups using the mean over all cross-group leaf pairs. The distance matrix and Newick file use the input order as a numeric prefix. This simple exploratory method assumes equal rates, has no evolutionary correction or confidence estimates and does not establish ancestry.
 
 ## Save and cite an analysis
