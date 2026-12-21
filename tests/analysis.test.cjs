@@ -59,3 +59,37 @@ test('FASTA accepts wrapped records and rejects malformed entries',()=>{
   assert.deepEqual(B.fasta('>one\r\nAt\r\ngc\r\n>two\n AUG'),[{name:'one',dna:'ATGC'},{name:'two',dna:'ATG'}]);
   for(const t of ['>a\n>b\nAC','>x\nAGX','GG','>\nCAT','>a\nAG\n>b\nAG']) assert.throws(()=>B.fasta(t,1));
 });
+test('global alignment traces leading, internal and trailing indels',()=>{
+  const g=B.align('AGCT','ACGTCT');
+  assert.equal(g.top.replaceAll('-',''),'AGCT');
+  assert.equal(g.bottom.replaceAll('-',''),'ACGTCT');
+  assert.equal(g.gaps,2);
+  assert.equal(g.score,4);
+  assert.equal(B.align('ACGT','AGT').bottom,'A-GT');
+  assert.equal(B.align('ACGT','AGT').identity,0.75);
+  assert.equal(B.align('AGT','ACGT').columns[1].i,null);
+  assert.equal(B.align('AAC','TTTAAC').top,'---AAC');
+  assert.equal(B.align('MGA','MA').bottom,'M-A');
+  assert.equal(B.align('A','').score,-2);
+  assert.throws(()=>B.align('A','AA','position'));
+});
+test('Smith–Waterman tracks ranges and the empty local case',()=>{
+  const a=B.align('TTGCAAA','CCGCATT','local');
+  assert.deepEqual([a.top,a.bottom,a.score,a.startA,a.endB],['GCA','GCA',6,3,5]);
+  assert.equal(B.align('AAAA','CCC','local').identity,null);
+  assert.equal(B.align('TGCA','CGAT','position').score,-1);
+});
+test('global and local DP match independent full matrices for all short binary pairs',()=>{
+  const seq=['','A','C','AA','AC','CA','CC','ACA','CAA','CCA','CAC'];
+  for (const a of seq) for (const b of seq) for (const local of [false,true]){
+    const d=Array.from({length:a.length+1},()=>Array(b.length+1).fill(0));
+    for(let i=0;i<=a.length;i++)for(let j=0;j<=b.length;j++){
+      if (!i||!j) d[i][j]=local?0:-2*(i+j);
+      else d[i][j]=Math.max(local?0:-Infinity,d[i-1][j]-2,d[i][j-1]-2,d[i-1][j-1]+(a[i-1]===b[j-1]?2:-1));
+    }
+    const r=B.align(a,b,local?'local':'global');
+    assert.ok(r.score===(local?Math.max(...d.flat()):d[a.length][b.length]));
+    assert.equal(r.top.replaceAll('-',''),a.slice(r.startA-1,r.endA));
+    assert.equal(r.bottom.replaceAll('-',''),b.slice(r.startB-1,r.endB));
+  }
+});

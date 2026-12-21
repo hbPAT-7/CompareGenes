@@ -179,6 +179,60 @@ const Bio = (() => {
     });
   }
 
-  return {MAX, range, impacts, orfs, fasta, bases, names, code, normalize, complement, reverseComplement, rna, translate, composition};
+  // Needleman–Wunsch and Smith–Waterman with a linear gap penalty.
+  // Keep just two score rows and a byte per traceback direction.
+  function align(a,b,mode='global') {
+    if (!['global','local','position'].includes(mode)) throw Error('Choose an alignment method.');
+    if (a.length>MAX || b.length>MAX) throw Error('Sequences are too long to align.');
+    if (mode==='position') {
+      if (a.length!==b.length) throw Error('Position matching requires equal lengths.');
+      return summarize(a,b,0,0,mode);
+    }
+    const local=mode==='local', m=a.length, n=b.length, w=n+1;
+    const path=new Uint8Array((m+1)*w);
+    let prev=new Int32Array(w), row=new Int32Array(w);
+    let high=0, endI=0, endJ=0;
+    if (!local) for(let j=1;j<=n;j++){prev[j]=-2*j; path[j]=3;}
+    for (let i=1;i<=m;i++) {
+      row[0]=local?0:-2*i;
+      if (!local) path[i*w]=2;
+      for (let j=1;j<=n;j++) {
+        const diag=prev[j-1]+(a[i-1]===b[j-1]?2:-1);
+        const up=prev[j]-2, left=row[j-1]-2;
+        const value=Math.max(diag,up,left);
+        if (local && value<=0) {row[j]=0; continue;}
+        row[j]=value;
+        path[i*w+j]=value===diag ? 1 : value===up ? 2 : 3;
+        if (local && value>high) {high=value; endI=i; endJ=j;}
+      }
+      [prev,row]=[row,prev];
+    }
+    let i=local?endI:m, j=local?endJ:n;
+    const x=[],y=[];
+    while(path[i*w+j]) {
+      const dir=path[i*w+j];
+      x.push(dir===3 ? '-' : a[--i]);
+      y.push(dir===2 ? '-' : b[--j]);
+    }
+    return summarize(x.reverse().join(''), y.reverse().join(''), i, j, mode);
+  }
+
+  function summarize(top,bottom,startA,startB,mode) {
+    const columns=[];
+    let i=startA, j=startB, matches=0, gaps=0;
+    for (let k=0;k<top.length;k++) {
+      const a=top[k], b=bottom[k];
+      const kind=a===b?'Match':a==='-'?'Insertion':b==='-'?'Deletion':'Substitution';
+      if (kind==='Match') matches++;
+      if (a==='-' || b==='-') gaps++;
+      columns.push({a,b,i:a==='-'?null:++i,j:b==='-'?null:++j,kind});
+    }
+    const length=top.length,differences=length-matches;
+    return {mode,top,bottom,columns,length,matches,gaps,differences,
+      identity:length?matches/length:null,score:2*matches-differences-gaps,
+      startA:startA+1,endA:i,startB:startB+1,endB:j};
+  }
+
+  return {MAX, align, range, impacts, orfs, fasta, bases, names, code, normalize, complement, reverseComplement, rna, translate, composition};
 })();
 if (typeof module !== 'undefined') module.exports = Bio;
