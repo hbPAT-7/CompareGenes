@@ -176,3 +176,15 @@ test('template mode reads each sequence in the entered order and protects mRNA i
   context.loadExample('coding');
   assert.match(lesson(),/GCU and GCC/);
 });
+
+test('the linked stylesheet includes the base layout, view switch and strand controls',()=>{
+  const root=join(__dirname,'..');
+  const html=readFileSync(join(root,'index.html'),'utf8');
+  const path=html.match(/<link rel="stylesheet" href="([^"?]+)/)[1];
+  const css=readFileSync(join(root,path),'utf8');
+  assert.match(css,/^:root\s*\{/);
+  assert.match(css,/body\[data-level="learn"\] \.advancedOnly/);
+  assert.match(css,/\.strandChoice button\[aria-pressed=true\]/);
+  assert.doesNotMatch(css,/document\.getElementById|['"]use strict['"]/);
+  assert.equal(css.split('{').length,css.split('}').length);
+});
