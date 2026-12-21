@@ -1,485 +1,772 @@
-:root {
-  --ink:#122f2f; --muted:#506c6a; --green:#006b58; --line:#d5e1dc;
-  --paper:#f5f8f5; --deep:#103737; --mint:#adf3d6; --orange:#ffb991;
-  --mono:'SFMono-Regular',Consolas,'Liberation Mono',monospace;
+'use strict';
+const $ = id => document.getElementById(id);
+const sides = ['reference','sample'];
+const title = id => id==='reference' ? 'Reference' : 'Sample';
+const pct = n => n===null ? '—' : (100*n).toFixed(2)+'%';
+const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+  .replaceAll('"','&quot;').replaceAll("'","&#39;");
+const examples = {
+  coding:['ATGGCTGAATGGCCAAACGTTTAA','ATGGCCGACTGACCAAACGTTTAA'],
+  gap:['ATGGCTGAATGGCCAAACGTTTAA','ATGGCTCGAATGGCCAAACGTTTAA'],
+  original:['ATGCGATCGATCGGCTAGCTAG','ATGCGGTCGATCGACTAGCTAG'],
+  rna:['AUG GCU UAA','']
+};
+let changes=[], selectedImpact=0, filterKind='', columnMap=new Map();
+let records=[], whole=null, active=null, frame=1, view='impact', timer;
+let undoState=null;
+let origins={}, inputLabels={}, pending, customProteins=['',''];
+const getRecord = id => records.find(r=>r.id===id);
+const standard = 'Standard code · Frame +';
+let treeSet=null, treeView='pair', counts=null;
+
+function toast(text) {
+  clearTimeout(timer);
+  $('toast').textContent=text;
+  $('toast').hidden=false;
+  timer=setTimeout(()=>{ $('toast').hidden=true; },2800);
 }
-* { box-sizing:border-box }
-body { margin:0; color:var(--ink); background:var(--paper); font:15px/1.5 system-ui,sans-serif }
-h1,h2,h3,p { margin:0 }
-h1 { font-size:clamp(1.95rem,4vw,2.55rem); letter-spacing:-.05em; line-height:1.15 }
-h2 { font-size:1.25rem; letter-spacing:-.03em; line-height:1.3 }
-h3 { font-size:1rem; letter-spacing:-.015em }
-a,button { color:var(--green) }
-a { font-weight:600; text-underline-offset:3px }
-.wrap { width:min(1120px,93%); margin:auto }
-.row,.tools,.brand,#modules { display:flex; align-items:center; flex-wrap:wrap; gap:12px }
-.row { justify-content:space-between }
-.tools { gap:8px }
-header { background:white; border-bottom:1px solid var(--line) }
-header .wrap { min-height:68px; padding-block:12px }
-.brand { font-size:22px; font-weight:730; letter-spacing:-.045em; gap:8px }
-.brand span span { color:var(--green) }
-button,input,select,textarea { border-radius:8px; font:inherit; color:inherit }
-input,select,textarea { border:1px solid #c6d8cf; background:white; max-width:100%; padding:9px 11px }
-button,select { font-size:14px; font-weight:600; cursor:pointer; min-height:38px }
-button { background:transparent; color:var(--green); border:1px solid transparent; padding:7px 11px; display:inline-flex; align-items:center; justify-content:center; gap:7px }
-button:disabled { cursor:default; opacity:.5 }
-button svg { width:17px; height:17px; stroke:currentColor; stroke-width:1.8; fill:none }
-select { padding:7px 8px }
-.outline { border-color:#bbcec5; background:white }
-button:hover:not(:disabled),select:hover { background:#e2eee6 }
-button.primary { background:var(--green); color:white; padding-inline:16px }
-button.primary:hover:not(:disabled) { background:#004f43 }
-:focus-visible { outline:3px solid #00ac88; outline-offset:3px }
-main { padding-top:28px }
-.intro { margin:8px 0 18px; color:var(--muted); font-size:16px }
-.pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px }
-.pair>* { min-width:0 }
-.card { background:#fff; border:1px solid var(--line); border-radius:15px; padding:20px 23px }
-.field { padding:15px 18px }
-label { font-weight:650; font-size:15px }
-.count,.mono,code { font:13px/1.5 var(--mono); overflow-wrap:anywhere }
-.count,.small,footer { color:var(--muted); font-size:13px }
-textarea {
-  display:block; resize:vertical; width:100%; min-height:54px; margin:8px 0;
-  background:#f8faf8; font:600 16px/1.5 var(--mono);
-  letter-spacing:.06em; overflow-wrap:anywhere; padding:10px 12px;
+function download(text,filename,type) {
+  const file=new Blob([text],{type});
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(file);
+  link.download=filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(link.href),3000);
 }
-textarea[aria-invalid="true"] { border-color:#bf441b }
-.error,.panel p.error { color:#a12e0e; font-size:14px; overflow-wrap:anywhere }
-p:empty { display:none }
-.output { margin-top:6px; min-width:0 }
-.output .row { color:var(--green); gap:4px }
-.output b,.output button { font-size:13px }
-.output button { min-height:29px; padding:4px 6px; margin-right:-4px }
-.output output {
-  display:block; padding:7px 12px; border-radius:7px; background:#edf8f3; color:#153d36;
-  font:600 16px/1.5 var(--mono); letter-spacing:.06em; user-select:all;
-  overflow-wrap:anywhere; max-height:8em; overflow-y:auto;
+async function copy(source,button) {
+  const value=source.value ?? source.textContent;
+  if (!value) return;
+  try {
+    await navigator.clipboard.writeText(value);
+    if (button.isConnected) {
+      const original=button.dataset.label || button.textContent;
+      button.dataset.label=original;
+      button.textContent='Copied!';
+      setTimeout(()=>button.textContent=original,2000);
+    }
+  } catch {
+    source.focus();
+    if (source.select) source.select();
+    else window.getSelection().selectAllChildren(source);
+    button.textContent='Selected · use Copy';
+    setTimeout(()=>button.textContent=button.dataset.label || 'Copy',2600);
+  }
 }
-mark { background:#b7ecd4; color:#00513f; border-radius:3px }
-.settings { margin:13px 0 }
-.settings label { font-size:14px }
-.settings select { min-height:32px; padding:4px 7px }
-#results { scroll-margin-top:12px; outline:0 }
-.dark { color:white; background:var(--deep); border:0; padding:20px 24px 18px; --muted:#c4dbd6 }
-.dark button,.dark select { color:#e4f8f0; border-color:#547773; background:#194543; font-size:13px; min-height:34px; padding:6px 10px }
-.dark option { color:var(--ink); background:white }
-.dark button:hover:not(:disabled),.dark select:hover { background:#285958 }
-.dark .small { color:var(--muted); margin:10px 0 0 }
-.matrix { border-top:1px solid #355b59; margin-top:12px; max-height:345px; overflow:auto; padding-bottom:5px; scrollbar-color:#678d84 var(--deep) }
-.block { display:grid; gap:3px; align-items:center; margin-top:12px }
-.block b,.pos { font-family:var(--mono); text-align:center }
-.block b { font-size:16px; line-height:1.4; color:#e1f8ef; border-radius:5px; background:#275452; padding:6px 0 }
-.block b.diff { color:#512308; background:var(--orange) }
-.block b.gap { background:#c7c0ff; color:#332964 }
-.axis,.pos { color:#bedbd4; font-size:12px }
-.pos.changed { color:var(--orange); font-weight:bold }
-.legend { font-size:13px; color:#d5e8e5; margin-top:12px; gap:10px; overflow-wrap:anywhere }
-.swatch { display:inline-block; width:10px; height:10px; border-radius:3px; background:var(--orange); margin-right:5px }
-.swatch.gap { background:#c7c0ff; margin-left:10px }
-#modules { margin:19px 0 12px; gap:5px }
-#modules button { color:var(--muted); border-radius:20px; padding-inline:16px }
-#modules button[aria-pressed=true] { background:#d4eee2; color:#075443; border-color:#b7decd }
-.panel p,dialog p { color:var(--muted); margin:8px 0 15px; font-size:14px }
-.panel h3 { margin:14px 0 5px }
-.panel .dark { border-radius:11px; margin-top:15px }
-.panel .dark p { color:#d4ebe3; margin-bottom:0 }
-.panel .dark .matrix { border:0; margin:0 }
-.panel .output { margin:10px 0 }
-.panel .output output { font-size:15px }
-.panel details { margin:14px 0 0; padding:12px 0; border-top:1px solid var(--line) }
-summary { cursor:pointer; font-weight:650; color:var(--green) }
-.scroll { overflow:auto; max-height:420px; margin-top:12px }
-table { width:100%; border-collapse:collapse; font-size:14px; text-align:left; font-variant-numeric:tabular-nums }
-th,td { padding:10px; border-bottom:1px solid #e2eae5; vertical-align:top }
-thead th { background:#f3f7f4; font-size:12px; color:var(--muted); position:sticky; top:0; z-index:1 }
-td .mono { min-width:90px; max-width:220px; display:block }
-td small { display:block; color:var(--muted); font-size:13px }
-.badge { display:inline-block; border-radius:6px; padding:3px 9px; font-size:13px; font-weight:650; color:#08624d; background:#def5e8; white-space:nowrap }
-.missense { background:#ffebcc; color:#7c4600 }
-.nonsense,.lost { background:#ffded8; color:#8c3325 }
-.indel { background:#eeeafe; color:#4e378b }
-.unknown { background:#ebefed; color:#48615f }
-.bar { display:grid; grid-template-columns:20px 1fr 40px 65px; align-items:center; gap:9px; margin:9px 0; font:14px var(--mono); text-align:right }
-.track { background:#eef2ee; height:11px; border-radius:3px; overflow:hidden }
-.track i { display:block; height:100%; background:#13806b }
-.bar:nth-child(2) i { background:#4886ac }
-.bar:nth-child(3) i { background:#8968ac }
-.bar:nth-child(4) i { background:#d88740 }
-.box { background:#f6f9f6; padding:13px 15px; border-radius:9px; margin-top:10px; overflow-wrap:anywhere }
-.chips { display:flex; gap:6px; flex-wrap:wrap; max-height:195px; overflow:auto; margin-top:10px }
-.chip { display:grid; font-size:12px; background:#e5f4ee; color:#135f52; padding:5px 8px; border-radius:6px; text-align:center }
-.chip.stop { background:#ffded8; color:#8c3325 }
-.chip b { font-family:var(--mono); font-size:14px }
-#treeResult svg { display:block; max-width:820px; width:100%; min-width:460px }
-footer { padding:20px 0 30px }
-dialog { padding:24px; width:min(94%,565px); color:var(--ink); border:0; border-radius:16px; max-height:90dvh }
-dialog::backdrop { background:#08242488 }
-dialog label { display:block; margin:14px 0 6px }
-dialog input,dialog select { width:100% }
-dialog .tools { margin-top:15px }
-dialog .error { color:#a12e0e }
-#toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); border:1px solid #88c7b0; border-radius:10px; padding:10px 17px; background:#103737; color:white; box-shadow:0 6px 22px #08242433; font-size:14px; width:max-content; max-width:90vw }
-[hidden] { display:none!important }
-@media(max-width:1020px){
+// Sequence fields contain only validated letters, never raw headers or error messages.
+function output(id,label,value,action='Copy',highlight=false) {
+  const text = highlight ? value.replace(/U+/g,'<mark>$&</mark>') : value;
+  return `<div class="output"><div class="row"><b>${label}</b>
+    <button data-copy="${id}" data-label="${action}" aria-label="${action} · ${label}">${action}</button>
+    </div><output tabindex="0" aria-label="${label}" id="${id}">${text}</output></div>`;
 }
-@media(max-width:760px){
-  .wrap { width:93% }
-  .pair { grid-template-columns:1fr; gap:10px }
-  .brand { font-size:19px }
-  header .wrap { gap:5px }
-  header .tools { width:100%; gap:3px; justify-content:space-between }
-  header .tools button { font-size:12px; padding:5px 4px; min-height:32px }
-  header button svg { display:none }
-  main { padding-top:20px }
-  .intro { font-size:14px; margin:11px 0 }
-  .tools,.settings { gap:6px }
-  .heading button,.heading select { font-size:13px; padding-inline:10px }
-  .card,.dark { padding:14px }
-  .field { padding:11px 13px }
-  .field textarea { height:56px }
-  .field textarea,.output output { font-size:15px; letter-spacing:.04em; padding:8px 10px }
-  .field textarea { padding-inline:9px }
-  .settings .small { display:none }
-  .dark .tools { width:100% }
-  .dark select { font-size:12px; flex:1; min-width:120px }
-  .dark button { padding-inline:7px; font-size:12px }
-  .dark button svg { display:none }
-  .block { gap:2px }
-  .block b { font-size:14px; padding-block:5px }
-  .pos { font-size:10px }
-  .axis { font-size:11px }
-  #modules { gap:3px; margin-top:12px }
-  #modules button { font-size:13px; min-height:36px; padding:5px 8px }
-  .impact thead { display:none }
-  .impact tr { display:grid; grid-template-columns:auto 1fr; padding:12px 0; border-top:1px solid var(--line) }
-  .impact td { border:0; padding:3px 6px; min-width:0; overflow-wrap:anywhere }
-  .impact td:first-child::before { content:'Ref. '; color:var(--muted) }
-  .impact td:last-child { grid-column:1/-1 }
-  .impact td .mono { min-width:0 }
+function table(head,body,cls='') {
+  return `<div class="scroll"><table class="${cls}"><thead><tr>${head.map(h=>'<th scope="col">'+h+'</th>').join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
-.chunk .block + .block { margin-top:3px }
-.product { max-height:155px; overflow:auto; font-size:14px }
-#orfDialog .output { margin-block:12px }
-#inputs .field { align-self:start }
-#inputs textarea { height:64px }
-@media(max-width:700px) {
-  #inputs textarea { height:56px }
-  .output b { font-size:12px }
-  .output button { font-size:12px }
+const row = (...values) => '<tr>'+values.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+const pair = render => `<div class="${records.length===2?'pair':''}">${records.map(render).join('')}</div>`;
+const intro = (heading,desc) => `<h2>${heading}</h2><p>${desc}</p>`;
+
+function readInput(id) {
+  const field=$(id), raw=field.value, label=title(id);
+  let dna='', name=inputLabels[id] || '', error='';
+  const isRNA=/U/i.test(raw.replace(/^>.*$/gm,''));
+  try {
+    if (raw.trim().startsWith('>')) {
+      const [record]=Bio.fasta(raw,1);
+      dna=record.dna; name=record.name;
+    } else dna=Bio.normalize(raw);
+  } catch(e) { error=e.message; }
+  field.setAttribute('aria-invalid', String(Boolean(error)));
+  $(id+'Error').textContent=error;
+  const recordInfo=name ? `<div class="small" style="overflow-wrap:anywhere">${esc(name)}</div>` : '';
+  $(id+'Count').textContent=error?'Check input':(dna?(isRNA?'RNA':'DNA')+' · ':'')+dna.length+(dna.length===1?' base':' bases');
+  const out=$(id+'Output');
+  out.innerHTML=dna ? recordInfo+
+    output(id+'RNA','RNA · 5′ → 3′',Bio.rna(dna),'Copy RNA',true)+
+    output(id+'Reverse','Reverse complement · 5′ → 3′',Bio.reverseComplement(dna),'Copy DNA') : '';
+  return dna ? {id,label,dna,name,...Bio.analyzeSequence(dna,frame)} : null;
 }
 
-/* Combined dashboard */
-.resultHeading { margin:18px 0 12px }
-.resultHeading h2 { font-size:1.48rem }
-#overview { padding:0; margin-bottom:16px }
-#metrics { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:0; margin:0; background:#eef7f1; border-radius:15px 15px 0 0; border-bottom:1px solid var(--line) }
-.stat { display:grid; justify-content:stretch; gap:2px; padding:15px 21px; border:0; border-radius:0; text-align:left; color:var(--ink); line-height:1.35 }
-.stat + .stat { border-left:1px solid var(--line) }
-.stat span { color:var(--green); font-size:14px }
-.stat strong { font-size:1.75rem; letter-spacing:-.045em }
-.stat small { font-size:13px; color:var(--muted); font-weight:450 }
-.stat i { font-style:normal; float:right; opacity:.7 }
-.stat:first-child { border-top-left-radius:15px }
-.stat:last-child { border-top-right-radius:15px }
-.stat:focus-visible { outline-offset:-3px }
-.compareSummary { display:grid; grid-template-columns:1.35fr 1fr; padding:17px 22px; gap:24px }
-.compareSummary>div,.treeCard { min-width:0 }
-.compareSummary p { margin-top:9px; line-height:1.4 }
-.overviewTable { width:100%; text-align:right; font-variant-numeric:tabular-nums }
-.overviewTable :is(td,th) { vertical-align:middle; padding:3px 5px; font-weight:550 }
-.overviewTable thead th { padding:0 5px 6px; font-size:13px; background:none; position:static; font-weight:650 }
-.overviewTable tr>*:first-child { text-align:left; padding-left:0 }
-.overviewTable tr:last-child>* { border-bottom:none }
-.overviewTable button { font-size:14px; padding:2px 0; min-height:24px }
-.overviewTable button span { opacity:.65 }
-.treeCard { border-left:1px solid var(--line); padding-left:24px; display:flex; flex-direction:column; justify-content:center }
-.treeCard .row { gap:5px }
-.treeCard h3 { font-size:15px }
-.treeCard select { padding:3px 5px; min-height:30px; font-size:13px }
-.miniTree { display:grid; align-items:center; min-height:105px; max-height:165px; overflow:auto }
-.miniTree svg { display:block; width:100%; max-width:390px; margin:auto }
-#dashboard,#modules { scroll-margin-top:12px }
-@media(max-width:900px){
-  .stat { padding:12px }
-  .stat small { font-size:12px }
-  .compareSummary { padding:14px; gap:14px }
-  .treeCard { padding-left:14px }
-}
-@media(max-width:760px){
-  #metrics { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  .stat:nth-child(3) { border-left:0 }
-  .stat:nth-child(n+3) { border-top:1px solid var(--line) }
-  .stat span { font-size:13px }
-  .stat strong { font-size:1.4rem }
-  .stat i { display:none }
-  .compareSummary { grid-template-columns:1fr }
-  .treeCard { border-left:0; border-top:1px solid var(--line); padding:10px 0 0 }
-  .overviewTable button,.overviewTable td { font-size:13px }
-  .overviewTable :is(th,td) { padding:3px }
-  .miniTree { min-height:65px }
-  .resultHeading .tools { gap:4px }
+function update() {
+  clearTimeout(pending);pending=null;
+  Learn.reset();
+  if (undoState && sides.some(id=>$(id).value)) {
+    undoState=null;
+    $('undoClear').hidden=true;
+  }
+  const exampleName=origins.reference?.example;
+  $('examples').value=exampleName && exampleName===origins.sample?.example ?
+    Object.keys(examples).find(key=>examples[key].every((seq,i)=>seq===$(sides[i]).value))||'' : '';
+  frame=Number($('frame').value);
+  records=sides.map(readInput).filter(Boolean);
+  const two=records.length===2;
+  whole=two ? Bio.align(records[0].dna,records[1].dna) : null;
+  counts=whole?Bio.mutationCounts(whole):null;
+  changes=whole?Bio.impacts(whole,frame):[];
+  selectedImpact=0; filterKind='';
+  columnMap=new Map();
+  changes.forEach((event,index)=>event.columns.forEach(k=>columnMap.set(k,index)));
+  const positional=$('mode').querySelector('option[value="position"]');
+  positional.disabled=two && records[0].dna.length!==records[1].dna.length;
+  if (positional.disabled && $('mode').value==='position') $('mode').value='global';
+  $('context').textContent=two?'Start grouping both sequences in threes at this base.':'Start grouping letters in threes at this base.';
+  renderDashboard();
+  renderStudy();
 }
 
-
-/* Selectable differences and linked codon detail */
-.block button.baseButton {
-  border:0; border-radius:5px; min-height:0; min-width:0; padding:6px 0; width:100%;
-  font:bold 16px/1.4 var(--mono); background:var(--orange); color:#512308
-}
-.block button.gap { color:#332964; background:#c7c0ff }
-.block button.baseButton:hover { background:white }
-.block button.selectedBase { box-shadow:inset 0 0 0 2px white; text-decoration:underline; text-underline-offset:3px }
-.block button:focus-visible { outline:2px solid white; outline-offset:0 }
-.stepper { margin-bottom:10px }
-.stepper b { font-size:14px }
-.stepper button,.caution button { min-height:32px; padding:5px 9px; font-size:13px }
-.impactDetail { display:grid; align-items:center; gap:16px; grid-template-columns:1fr auto 1fr 2fr; background:#f1f8f4; padding:17px 20px; border:1px solid #d1e5dc; border-radius:12px }
-.impactDetail .triplet { min-width:0 }
-.triplet small { display:block; color:var(--muted); margin-bottom:6px }
-.triplet div { font-size:12px; color:var(--muted); display:flex; gap:10px; align-items:center }
-.triplet code { font-size:18px; letter-spacing:.16em; color:var(--ink); font-weight:650 }
-.triplet mark { background:#ffd0ac; color:#662b0a }
-.triplet strong { display:block; margin-top:6px; font-size:15px }
-.arrow { font-size:24px; color:var(--green) }
-.outcome { padding-left:23px; border-left:1px solid #c1dbce }
-.impactDetail p { margin:8px 0 0; color:var(--ink) }
-.impactDetail.simple { grid-template-columns:1fr 2fr }
-.impactDetail.simple strong { font-size:17px; display:block; max-height:95px; overflow:auto }
-.caution { font-size:13px; color:var(--muted); margin:10px 0 }
-.impact .picked { background:#edf7f2 }
-.posButton { font:600 14px var(--mono); min-height:27px; text-decoration:underline; padding:3px; text-underline-offset:3px }
-.impact tr td:first-child { min-width:84px }
-.impact .picked td:first-child { border-left:3px solid var(--green) }
-@media(max-width:760px) {
-  .block button.baseButton { font-size:14px; padding:5px 0 }
-  .impactDetail { padding:12px; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:7px }
-  .impactDetail.simple { grid-template-columns:1fr }
-  .outcome { grid-column:1/-1; border:0; border-top:1px solid #c1dbce; padding:10px 0 0 }
-  .triplet small { font-size:11px }
-  .triplet code { font-size:16px }
-  .triplet strong { font-size:14px }
-  .triplet div { gap:5px }
-  .arrow { font-size:18px }
-  .panel .stepper { gap:7px }
+function loadExample(key) {
+  if(!examples[key]) return;
+  inputLabels={}; treeView='pair';
+  const example={coding:'Coding changes',original:'Original DNA pair',gap:'Single insertion',rna:'mRNA translation'}[key];
+  origins={reference:{example},sample:{example}};
+  [$('reference').value,$('sample').value]=examples[key];
+  $('frame').value='1'; $('mode').value='global';
+  $('examples').value='';
+  view=key==='rna'?'protein':'impact';
+  update();
 }
 
-.tieNote { background:#fff4e1; color:#784214; border-left:3px solid #d28935; padding:9px 13px; margin:0 0 14px; font-size:14px }
-
-.treeJump { padding:0; min-height:26px; font:inherit }
-.sources { padding-left:20px; overflow-wrap:anywhere }
-.sources li { margin:10px 0 }
-#reportBtn:disabled { opacity:.45 }
-@media(max-width:520px){.resultHeading h2{font-size:1.3rem}.resultHeading button{font-size:13px;padding:6px 8px}}
-
-
-/* Learn and Advanced share the same editor and alignment. */
-body[data-level="learn"] .advancedOnly, body[data-level="advanced"] .learnOnly { display:none!important }
-body { --paper:#f4f8f7; --ink:#102f32; --muted:#4c6868; --deep:#103b3a; font-size:16px }
-button svg,.editorTip svg { stroke-linejoin:round; stroke-linecap:round }
-.skip { position:fixed; z-index:5; left:10px; top:-110px; padding:9px; background:white }
-.skip:focus { top:7px }
-header .wrap { display:grid; grid-template-columns:1fr auto 1fr; gap:14px; padding-block:14px }
-header nav { justify-self:end }
-.brand { font-size:23px; gap:7px }
-.levels { display:flex; gap:3px; background:#edf3f1; border:1px solid #e0ebe7; padding:4px; border-radius:12px }
-.levels button { color:#476664; min-height:34px; padding:6px 17px; border-radius:8px; font-weight:650 }
-.levels [aria-pressed=true],.levels [aria-pressed=true]:hover:not(:disabled) { background:white; color:#006b55; box-shadow:0 1px 4px #10393323 }
-.heading { margin-bottom:19px }
-body[data-level="learn"] main { padding-top:0 }
-.welcome { display:flex; position:relative; align-items:center; justify-content:space-between; gap:16px; margin:9px 0 12px; min-height:157px }
-.welcome h1 { font-size:clamp(30px,3.3vw,42px); line-height:1.16; text-wrap:balance }
-.welcome p { font-size:17px; line-height:1.53; color:var(--muted); margin-top:10px; max-width:560px; text-wrap:pretty }
-.welcome img { display:block; width:34%; height:auto; flex-shrink:0 }
-.card { box-shadow:0 2px 4px #173f3505; border-radius:18px }
-.editor,.dark#dashboard,#lesson { padding:21px 25px }
-#editor,#lesson,#results { scroll-margin:16px; outline:none }
-.editor h2,#lesson h2,#dashboard h2 { display:flex; gap:11px; align-items:center; font-size:22px }
-.step { flex-shrink:0; display:inline-grid; place-items:center; width:30px; height:30px; background:#d7f5e9; color:#006149; font-size:16px; font-weight:720; border-radius:50%; letter-spacing:0 }
-.editorHeading { gap:10px }
-.editorHeading select { border-color:#c7d8d2; font-weight:600; background:#f8fbfa }
-.editorHint,.hintText { color:var(--muted); font-size:15px; margin:8px 0 16px; line-height:1.55 }
-.field { padding:0 }
-#inputs { gap:22px }
-#inputs .row { gap:4px }
-#inputs label { font-size:15px }
-#inputs label small { font-size:14px; font-weight:450; color:var(--muted) }
-#inputs .count { font:500 13px/1.4 system-ui,sans-serif }
-#inputs textarea { color:#123d3a; height:61px; background:#f7faf9; margin:7px 0 0; font-size:17px; padding:15px; letter-spacing:.075em; border-color:#bcd1cc; border-radius:10px }
-#inputs textarea:focus { background:white; outline:3px solid #d1f3e5; border-color:#00856a }
-#inputs textarea[aria-invalid=true] { border-color:#c7451a; background:#fff7f4 }
-#inputs .error { margin-top:6px }
-#inputs .output .row { margin-top:12px }
-#inputs .small { margin-top:6px }
-.editor .settings { margin:16px 0 0 }
-.settings .tools { flex:1 }
-.settings .small { font-size:14px }
-.editorTip { display:flex; color:var(--muted); font-size:14px; gap:7px }
-.editorTip svg { width:19px; height:20px; stroke:#087e6c; fill:none; stroke-width:1.8; flex-shrink:0 }
-#analyze { font-size:15px; font-weight:650; min-height:42px; border-radius:10px; background:#00725c; padding-inline:18px; gap:10px }
-#analyze:hover { background:#005647 }
-body[data-level=learn] #results { margin-top:20px }
-#matchRate { color:#acffe3; background:#20554e; border:1px solid #417367; font-size:15px; font-weight:650; padding:5px 13px; border-radius:18px; font-variant-numeric:tabular-nums }
-#compareHint { font-size:15px; margin-top:7px; color:#d9eeea }
-body[data-level=learn] #dnaMap { padding:1px 1px 4px; border-top:0; margin-top:4px }
-body[data-level=learn] .block { gap:4px }
-body[data-level=learn] .axis { font-size:13px }
-body[data-level=learn] .pos { font-size:13px; margin-bottom:2px }
-body[data-level=learn] .block b,body[data-level=learn] .block button { font-size:17px; padding-block:7px; border-radius:6px }
-body[data-level=learn] .block .selectedBase { color:#451b00; background:#ffb077; box-shadow:0 0 0 2px #103b3a,inset 0 0 0 2px white }
-body[data-level=learn] .block .selectedBase.gap { color:#291f59; background:#bdb3ff }
-body[data-level=learn] .legend { margin-top:10px; font-size:14px }
-#lesson { margin-top:20px }
-.pager,.choices { display:flex; gap:10px; align-items:center; flex-wrap:wrap }
-.pager span { font-size:14px; font-variant-numeric:tabular-nums; color:var(--muted) }
-.pager button { min-height:36px; padding:5px 11px }
-.term { font-weight:600; font-size:inherit; display:inline; min-height:0; padding:0; border:none; text-decoration:underline dotted; text-underline-offset:3px; border-radius:3px }
-.concept { display:grid; grid-template-columns:1.2fr 1fr; gap:22px; border:1px solid #d8e6e1; border-radius:13px; padding:18px 21px; align-items:center }
-.concept>div { min-width:0 }
-.concept h3 { margin:0 0 9px; font-size:17px }
-.tripletLine { display:grid; grid-template-columns:1fr 1.13fr 22px 1.13fr 22px 1.2fr; align-items:center; gap:4px; margin-top:8px; font-size:15px; text-align:center }
-.tripletLine.labels { color:var(--muted); font-size:14px }
-.tripletLine strong:first-child { text-align:left; font-size:14px; font-weight:600 }
-.tripletLine strong:last-child { overflow-wrap:anywhere }
-.tripletLine div { display:flex; justify-content:center; gap:3px }
-.tripletLine i { font-style:normal; color:#587b74 }
-.tripletLine.labels i { visibility:hidden }
-.tripletLine b { display:grid; place-items:center; background:#e3f4ee; color:#1c584a; border-radius:6px; font:bold 18px/1.25 var(--mono); width:min(32%,31px); min-height:34px }
-.tripletLine b.edited { background:#ffcca8; color:#602708; text-decoration:underline; text-underline-offset:3px }
-.halt { color:#9f382a }
-.finding { padding:4px 0 4px 23px; border-left:1px solid var(--line) }
-.finding h3 { font-size:20px; margin:7px 0 3px; letter-spacing:-.03em }
-.finding p { color:#345553; font-size:15px }
-.gapChange { font:600 18px/1.55 var(--mono); max-height:120px; overflow:auto; overflow-wrap:anywhere; background:#f0efff; padding:10px; border-radius:8px }
-.lengths { gap:5px; margin-top:9px }
-.lengths span,.limit { color:var(--muted); font-size:14px }
-.lengths button { padding-inline:4px }
-.limit { max-width:90ch }
-.quiz { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-top:19px; background:#edf7f3; padding:16px 19px; border-radius:12px }
-.quiz h3 { font-size:14px; color:var(--green); margin-bottom:4px }
-.quiz p { font-weight:550; font-size:16px }
-.quiz .choices { gap:8px }
-.choices [aria-pressed=true] { color:#803419; background:#ffebd9; border-color:#d59263 }
-.choices .right[aria-pressed=true] { background:var(--green); color:white; border-color:var(--green) }
-#feedback { flex-basis:100%; font-size:15px; font-weight:500; border-top:1px solid #c9e4d9; padding-top:10px }
-.learnLinks { margin-top:15px }
-#terms { max-height:49dvh; overflow:auto; margin:10px -6px 0 0; padding-right:10px; overscroll-behavior:contain }
-#terms dt { color:var(--green); font-weight:700; margin-top:15px }
-#terms dt:first-child { margin-top:3px }
-#terms dd { margin:4px 0; color:#345553; font-size:15px }
-.directions { padding-left:26px; font-size:15px }
-.directions li { margin:12px 0; padding-left:3px }
-.directions li::marker { color:var(--green); font-weight:bold }
-#guide details { margin:12px 0 }
-#guide p { font-size:15px }
-
-@media(max-width:960px) {
-  .welcome img { width:29% }
-  .welcome { margin-block:16px }
-  .welcome h1 { font-size:clamp(28px,3.5vw,34px) }
-  .concept { grid-template-columns:1fr; gap:16px; padding:16px }
-  .finding { border:0; border-top:1px solid var(--line); padding:13px 0 0 }
-  .tripletLine { max-width:570px; margin-inline:auto }
-  .levels button { padding-inline:11px }
-  .settings .small { max-width:290px }
-  #inputs label small { font-size:13px }
-  .editor,.dark#dashboard,#lesson { padding:18px }
-  body[data-level=learn] .block { gap:3px }
-  body[data-level=learn] .pos { font-size:12px }
+// Show real positions on each side of gaps. The same viewer works for proteins.
+function drawMatrix(el,aln) {
+  if (!aln?.length) {el.innerHTML='<p class="small">No positive-scoring local match. Try global alignment to see all positions.</p>';return;}
+  const w=el.clientWidth;
+  const cols=w>=800?24:w>=490?12:w>=365?9:w>=292?7:6;
+  const rows=[];
+  for(let start=0;start<aln.length;start+=cols) {
+    const chunk=aln.columns.slice(start,start+cols);
+    const positions=side=>chunk.map(c=>`<span class="pos ${c.a===c.b?'':'changed'}">${c[side]??'·'}</span>`).join('');
+    const cells=key=>chunk.map((c,offset)=>{
+      const cls=c.kind==='Match'?'':c.kind==='Substitution'?'diff':'gap';
+      const selected=aln===whole?columnMap.get(start+offset):undefined;
+      if (selected!==undefined) {
+        const change=changes[selected], name=key==='a'?'Reference':'Sample';
+        const description=`${name} ${c[key]} · ${change.kind} · Ref ${change.where}`;
+        return `<button type="button" class="baseButton ${cls}" aria-label="${description}" title="${description}"
+          data-column="${selected}" data-impact="${selected}">${c[key]}</button>`;
+      }
+      return `<b title="${c.kind} · Ref ${c.i??'–'} / Sample ${c.j??'–'}" class="${cls}">${c[key]}</b>`;
+    }).join('');
+    const line=(name,content)=>`<div class="block" style="grid-template-columns:${w<480?60:76}px repeat(${cols},minmax(0,1fr))"><span class="axis">${name}</span>${content}</div>`;
+    rows.push(`<div class="chunk">${line('Position',positions('i'))}${line('Reference',cells('a'))}${line('Sample',cells('b'))}${aln.gaps || aln.startA!==aln.startB ? line('Position',positions('j')):''}</div>`);
+  }
+  el.innerHTML=rows.join('');
 }
-@media(max-width:760px) {
-  header .wrap { grid-template-columns:1fr auto; gap:10px; padding-block:11px }
-  .levels { grid-row:2; grid-column:1/-1 }
-  .levels button { flex:1; font-size:14px }
-  .brand { font-size:20px; gap:5px }
-  .brand svg { width:25px; height:28px }
-  header .tools { width:auto; justify-content:flex-end; gap:7px }
-  header .tools button { font-size:14px; padding:5px 7px }
-  .welcome { margin:19px 2px; min-height:0; gap:9px }
-  .welcome h1 { font-size:28px; letter-spacing:-.04em }
-  .welcome p { margin-top:8px; font-size:15px }
-  #inputs { gap:15px }
-  #inputs textarea { font-size:16px; letter-spacing:.055em; padding:12px; height:56px; line-height:1.4 }
-  #inputs label { font-size:14px }
-  #inputs .count { font-size:12px }
-  .editorHeading select { min-height:39px }
-  .editor h2,#lesson h2,#dashboard h2 { font-size:19px; gap:8px }
-  .step { width:26px; height:26px; font-size:14px }
-  .editorHint,.hintText,#compareHint { font-size:14px; line-height:1.5; margin-block:9px 14px }
-  .editor,.dark#dashboard,#lesson { padding:16px; border-radius:15px }
-  .editorTip,.limit,.lengths span { font-size:13px }
-  .editor .settings { margin-top:13px }
-  .editor .settings .tools { flex-basis:100% }
-  .settings .small { display:block; max-width:none; font-size:13px }
-  #analyze { width:100% }
-  .editor .settings,.editorHeading { gap:9px }
-  .editorHeading .tools { gap:4px }
-  #matchRate { padding:3px 8px; font-size:13px }
-  #compareHint { margin-bottom:0 }
-  body[data-level=learn] #results,#lesson { margin-top:14px }
-  body[data-level=learn] .legend { font-size:12px; gap:4px }
-  body[data-level=learn] .axis { font-size:11px }
-  body[data-level=learn] .pos { font-size:11px }
-  body[data-level=learn] .block b,body[data-level=learn] .block button { padding:6px 0; font-size:16px }
-  body[data-level=learn] .block { gap:2px }
-  .tripletLine { font-size:14px }
-  .tripletLine b { min-height:31px; font-size:16px }
-  .concept,.quiz { padding:13px }
-  .quiz .choices button,.pager button { min-height:40px }
-  .quiz p { font-size:15px }
-  .lengths { margin-bottom:3px }
-  .learnLinks { justify-content:center; gap:4px }
-  .learnLinks button { font-size:13px }
-  dialog { padding:18px }
+function metric(label,value,note,action) {
+  const tag=action?'button':'div';
+  return `<${tag} class="stat" ${action||''}><span>${label}${action?' <i aria-hidden="true">↘</i>':''}</span>
+    <strong>${value}</strong><small>${note}</small></${tag}>`;
 }
-@media(max-width:580px) {
-  .welcome img { position:absolute; top:2px; right:-5px; width:31%; max-height:70px; object-fit:contain }
-  .welcome h1 { font-size:clamp(23px,6.6vw,30px); width:70%; line-height:1.1 }
-  .editorHeading .tools { width:100%; justify-content:flex-start }
-  .editorHeading .tools button { padding-inline:6px }
-  .editorHeading select { flex:1; min-width:0 }
-  .tripletLine { grid-template-columns:.97fr 1.16fr 1.16fr 1.14fr; gap:5px; font-size:13px }
-  .tripletLine i { display:none }
-  .tripletLine strong:first-child { font-size:12px }
-  .tripletLine div { gap:2px }
-  .tripletLine b { min-height:29px; font-size:14px; border-radius:4px }
-  .tripletLine.labels { font-size:12px }
-  .finding p { font-size:14px }
-  .finding h3 { font-size:18px }
-  .lessonTop { gap:11px }
-  .pager { justify-content:space-between; width:100% }
-  .settings .tools { flex-wrap:wrap }
-  #inputs .row { gap:3px }
-  .heading nav { gap:4px }
-  .heading nav button { font-size:13px; padding-inline:6px }
-  .dark#dashboard>.row { gap:7px }
+function summaryTable() {
+  const measures=[
+    ['DNA length','strands',r=>r.dna.length+' nt'],
+    ['GC content','strands',r=>pct(r.stats.gc)],
+    ['Complete ORFs','orf',r=>r.regions.length],
+    ['Protein length','protein',r=>r.translated.protein.length+' aa']
+  ];
+  return `<table class="overviewTable"><thead><tr><th>Sequence</th>${records.map(r=>'<th>'+r.label+'</th>').join('')}</tr></thead>
+   <tbody>${measures.map(([name,key,show])=>`<tr><th scope="row"><button data-module="${key}">${name} <span aria-hidden="true">↘</span></button></th>${records.map(r=>'<td>'+show(r)+'</td>').join('')}</tr>`).join('')}</tbody></table>`;
 }
-@media(max-width:390px) {
-  header .wrap { column-gap:3px }
-  header .tools { gap:0 }
-  header .tools button { font-size:13px; padding-inline:5px }
-  .brand { font-size:18px }
-  .editor,.dark#dashboard,#lesson { padding:13px }
-  #inputs label small { font-size:12px }
-  .concept { padding:10px }
-  .tripletLine { grid-template-columns:1fr 1fr 1.1fr; row-gap:3px; margin-top:3px }
-  .tripletLine strong:first-child { grid-column:1/-1; padding-top:6px }
-  .tripletLine.labels span:first-child { display:none }
-  .tripletLine b { font-size:15px }
-  .quiz .choices { gap:6px }
-  .quiz button { padding:5px 8px }
-  .learnLinks .tools { gap:3px }
-  .learnLinks button { padding:6px 8px }
+function renderOverview() {
+  const local=active?.mode==='local';
+  const within=local?'Local':active?.mode==='position'?'Ungapped':'Global';
+  const run=active?.length;
+  const scope=active ? within+' alignment' : 'Add a second sequence';
+  const gaps=counts ? counts.insertions+counts.deletions : 0;
+  const mutations=counts ? `${counts.substitutions} substitution${counts.substitutions===1?'':'s'} · ${gaps} indel${gaps===1?'':'s'}`:'Full pair required';
+  $('metrics').innerHTML=[
+    metric('DNA similarity',run?pct(active.identity):'—',run?within+' identity':active?'No local match':scope,'data-jump="dashboard"'),
+    metric('Mutation events',counts?.total??'—',(active && active.mode!=='global'?'Global · ':'')+mutations,'data-module="impact"'),
+    metric('Differing columns',run?active.differences:'—',run?'Of '+active.length+' aligned columns':scope,'data-jump="dashboard"'),
+    metric('Alignment score',active?.score??'—',scope,'data-jump="dashboard"')
+  ].join('');
+  $('overviewSummary').innerHTML=records.length ? summaryTable()+
+    `<p class="small">Protein length uses frame +${frame} and excludes stop. ORFs span all six frames.</p>` :
+    '<p>Enter DNA or mRNA to see length, GC content, open reading frames and protein length.</p>';
+  renderPreview();
+}
+function renderPreview() {
+  $('reportBtn').disabled=!records.length && !treeSet;
+  const custom=treeSet && (treeView==='dataset' || !whole);
+  const data=overviewTree()?.tree;
+  $('treeSource').hidden=!(whole && treeSet);
+  $('treeSource').value=custom?'dataset':'pair';
+  $('treePreview').innerHTML=data?
+    `<div class="miniTree">${treeGraphic(data,true)}</div><p class="small">${custom
+      ? 'Separate FASTA dataset · '+treeSet.data.length+' records · UPGMA'
+      : 'Full pair · '+pct(data.distances[0][1])+' distance · UPGMA'}. Exploratory only.</p>` :
+    '<p class="small">Add a second sequence or open Phylogeny to import a FASTA set.</p>';
+}
+function jump(id) {
+  const target=$(id);
+  target.scrollIntoView({block:'start'});
+}
+$('treeSource').onchange=e=>{treeView=e.target.value;renderPreview();};
+
+function renderDashboard() {
+  const mode=Learn.active?'global':$('mode').value;
+  active=whole ? (mode==='global'?whole:Bio.align(records[0].dna,records[1].dna,mode)) : null;
+  $('mode').hidden=!active;
+  $('csv').hidden=!active?.length;
+  $('dashTitle').textContent=active?'DNA alignment':records.length?'Single sequence':'Get started';
+  const map=$('alignment');
+  renderOverview();
+  Learn.render();
+  if (!active) {
+    map.innerHTML='<p class="small">'+(records.length?
+      'Add a second valid sequence to compare. You can explore the current sequence below.':
+      'Enter DNA or mRNA, import FASTA, or choose an example to start.')+'</p>';
+    return;
+  }
+  const loc=mode==='local' && active.length ? `Local region · Reference ${Bio.range(active.startA,active.endA)} · Sample ${Bio.range(active.startB,active.endB)}. Outside bases are excluded from identity.` : '';
+  map.innerHTML=`<div class="matrix" id="dnaMap" aria-label="DNA alignment by position" tabindex="0"></div>
+    <div class="row legend learnOnly"><span><i class="swatch"></i>Different letter${active.gaps?'<i class="swatch gap"></i>Added or missing letter':''}</span>
+      <span>${changes.length?'Selected letters are underlined':'No changes'}</span></div>
+    <div class="row legend advancedOnly"><span>${active.matches} matches · ${active.gaps} gap columns · Score ${active.score}</span>
+    <span><i class="swatch"></i>Substitution <i class="swatch gap"></i>Insertion / deletion</span></div>
+    <p class="small advancedOnly">${loc} ${mode==='global' && changes.length?'Select a highlighted base to inspect its effect.':'Similarity includes gaps.'}</p>`;
+  drawMatrix($('dnaMap'),active);
+  highlightImpact();
+}
+function exportAlignment() {
+  if(!active?.length) return;
+  const rows=['Column,Reference position,Reference,Sample position,Sample,Result'];
+  active.columns.forEach((c,k)=>rows.push([k+1,c.i??'',c.a,c.j??'',c.b,c.kind].join(',')));
+  download(rows.join('\r\n')+'\r\n','genecompare-'+active.mode+'.csv','text/csv');
+}
+const tieNote='Several alignments share the best score. Gap placement, event counts and predicted consequences may differ.';
+const consequenceNote='Predicted coding consequences alone do not establish a change in protein function.';
+function tag(kind) {
+  const style={Missense:'missense',Nonsense:'nonsense','Stop lost':'lost',Insertion:'indel',Deletion:'indel',Unclassified:'unknown'};
+  return `<span class="badge ${style[kind]||''}">${kind}</span>`;
+}
+function visibleImpacts() {
+  return changes.map((e,index)=>({e,index})).filter(({e})=>!filterKind || e.kind===filterKind);
+}
+function impactDetail(e) {
+  if (!e.codons) return `<div class="impactDetail simple">
+    <div><span class="small">Reference · ${e.where}</span><strong class="mono">${e.change}</strong><small>${e.detail==='—'?'Codon comparison unavailable':e.detail}</small></div>
+    <div>${tag(e.kind)}<p>${e.effect}</p></div></div>`;
+  const side=e.codons.map((c,index)=>{
+    const letters=value=>Array.from(value,(b,i)=>c.dna[i]===e.codons[1-index].dna[i]?b:'<mark>'+b+'</mark>').join('');
+    return `<div class="triplet">
+      <small>${index?'Sample':'Reference'} · Codon ${c.number}</small>
+      <div><span>DNA</span><code>${letters(c.dna)}</code></div>
+      <div><span>RNA</span><code>${letters(Bio.rna(c.dna))}</code></div>
+      <strong>${c.name}</strong>
+    </div>`;
+  });
+  return `<div class="impactDetail">${side[0]}<span class="arrow" aria-hidden="true">→</span>${side[1]}
+    <div class="outcome">${tag(e.kind)}<p>${e.effect}</p></div></div>`;
+}
+function impactsPanel() {
+  let html=`<div class="row"><h2>Mutation Impact Explorer</h2>${changes.length?
+    `<select id="kindFilter" aria-label="Filter mutation types"><option value="">All changes (${changes.length})</option>
+      ${[...new Set(changes.map(e=>e.kind))].map(kind=>`<option ${filterKind===kind?'selected':''} value="${kind}">${kind} (${changes.filter(e=>e.kind===kind).length})</option>`).join('')}</select>`:''}</div>
+      <p>Full global alignment · Frame +${frame} · Standard code. Changes in a single codon are interpreted together.</p>`;
+  if (!whole) return html+'<p>Add a reference and sample to classify differences. Choose Proteins &amp; codons to translate a single sequence.</p>';
+  if (!changes.length) return html+'<div class="box">The normalized sequences match at every position.</div>';
+  const filtered=visibleImpacts();
+  const current=filtered.findIndex(item=>item.index===selectedImpact);
+  const event=changes[selectedImpact];
+  if (whole.tied) html+='<div class="tieNote">'+tieNote+'</div>';
+  const prev=filtered[current-1], next=filtered[current+1];
+  const nav=(item,name)=>`<button class="outline" ${item?'data-impact="'+item.index+'"':'disabled'}>${name}</button>`;
+  html+=`<div class="row stepper">
+    <b>Reference · ${event.where} ${event.codons?' · '+event.amino:''}</b>
+    <div class="tools">${nav(prev,'← Prev')}<span class="small">${current+1} of ${filtered.length}</span>${nav(next,'Next →')}</div>
+    </div><div aria-live="polite">${impactDetail(event)}</div>
+    <div class="row caution"><span>${consequenceNote}</span>
+    <button class="outline" data-impact="${selectedImpact}" data-locate>Show in global alignment ↑</button></div>`;
+  const rows=filtered.map(({e,index})=>
+    `<tr class="${index===selectedImpact?'picked':''}"><td><button class="posButton" data-impact="${index}" aria-pressed="${index===selectedImpact}">${e.where}</button></td>
+      <td><span class="mono">${e.change}</span></td>
+      <td><span class="mono">${e.detail}</span><small>${e.amino||''}</small></td>
+      <td>${tag(e.kind)}</td><td>${e.effect}</td></tr>`).join('');
+  html+=table(['Position','DNA change','Codon & amino acid','Classification','Interpretation'],rows,'impact');
+  html+=`<div class="row"><p class="small">Gap placement can be ambiguous. Positions are 1-based.</p>
+    <button class="outline" data-module="protein">Compare translated proteins →</button></div>`;
+  return html;
 }
 
-.exampleLabel { font-size:14px; font-weight:500; color:var(--muted); padding-left:6px }
-@media(max-width:580px) {
-  .editorHeading button { order:1 }
-  .editorHeading .exampleLabel { padding:0; font-size:13px }
-  .editorHeading:has(#undoClear:not([hidden])) .exampleLabel { display:none }
-  #examples { font-size:14px }
+function highlightImpact(locate=false) {
+  const map=$('dnaMap');
+  if (!map || active!==whole) return;
+  const selected=Learn.active||view==='impact'?selectedImpact:-1;
+  let first=null;
+  map.querySelectorAll('[data-column]').forEach(cell=>{
+    const hit=Number(cell.dataset.column)===selected;
+    cell.classList.toggle('selectedBase',hit);
+    cell.setAttribute('aria-pressed',String(hit));
+    if (hit && !first) first=cell;
+  });
+  if (first && locate) {
+    const rect=first.getBoundingClientRect(), bounds=map.getBoundingClientRect();
+    if(rect.top<bounds.top+20||rect.bottom>bounds.bottom-30) {
+      map.scrollTop+=rect.top-bounds.top-map.clientHeight/2;
+    }
+  }
 }
-@media(max-width:360px) {
-  .editorHeading:has(#undoClear:not([hidden])) #clear { display:none }
+function focusChange(index,locate=false,fromMap=false) {
+  if (!changes[index]) return;
+  selectedImpact=index;
+  if (changes[index].kind!==filterKind) filterKind='';
+  if (locate && active!==whole) { $('mode').value='global';renderDashboard(); }
+  view='impact';
+  renderStudy();
+  highlightImpact(true);
+  if (Learn.active) {
+    Learn.render();
+    if (fromMap) {
+      $('lesson').focus({preventScroll:true});
+      $('lesson').scrollIntoView({block:'nearest'});
+    }
+    return;
+  }
+  if (locate) jump('dashboard');
+  else if (fromMap) {
+    const pos=$('dashboard').getBoundingClientRect().bottom;
+    window.scrollBy({top:pos-Math.min(330,window.innerHeight*0.36)});
+  }
 }
+
+function strandsPanel() {
+  return intro('DNA & RNA','Read the coding DNA and RNA from 5′ to 3′. RNA uses U in place of T. On the opposite DNA strand, A pairs with T and C pairs with G. The reverse complement reads that strand in its own 5′ to 3′ direction. GC content is (G + C) divided by length.')+
+    pair(r=>`<section><h3>${r.label} · ${pct(r.stats.gc)} GC</h3>
+      <div>${Array.from(Bio.bases,b=>{
+        const n=r.stats.counts[b],f=n/r.dna.length;
+        return `<div class="bar"><b>${b}</b><div class="track"><i style="width:${f*100}%"></i></div><span>${n}</span><span>${pct(f)}</span></div>`;
+      }).join('')}</div>
+      ${output(r.id+'DNA','Coding DNA · 5′ → 3′',r.dna)}
+      ${output(r.id+'Comp','Complement · 3′ → 5′',Bio.complement(r.dna))}
+      ${output(r.id+'RC','Reverse complement · 5′ → 3′',Bio.reverseComplement(r.dna))}
+      ${output(r.id+'MRNA','mRNA · 5′ → 3′',Bio.rna(r.dna),'Copy RNA',true)}</section>`);
+}
+
+function proteinPanel() {
+  const description=standard+frame+'. Each group of three RNA letters (a codon) tells the cell which amino acid to add or when to stop. The single letter below each codon stands for its amino acid. This preview reads from your chosen base even without a start signal. Stop adds no amino acid.';
+  let html=intro('Protein translation',description);
+  html+=pair(r=>{
+    const t=r.translated;
+    const products=t.codons.map(c=>Bio.names[c.aa]).join(' – ');
+    const extra=t.stop ? 'Stop at base '+t.stop+'. '+t.remaining+' downstream bases excluded.'
+      : 'No stop. '+t.remaining+' trailing bases outside complete codons.';
+    return `<section><h3>${r.label} · ${t.protein.length} amino acids</h3>
+      <div class="chips">${t.codons.map(c=>`<span class="chip ${c.aa==='*'?'stop':''}" title="Base ${c.start} · ${Bio.names[c.aa]}"><b>${Bio.rna(c.triplet)}</b>${c.aa==='*'?'Stop':c.aa}</span>`).join('')}</div>
+      <div class="box product">${products||'No complete codon in this frame.'}</div>
+      ${t.protein?output(r.id+'Protein','Amino acid sequence',t.protein,'Copy protein'):''}
+      <p class="small">${extra}</p></section>`;
+  });
+  if (records.length===2) html+='<div id="proteins"></div>';
+  if (records.length) {
+    const used=[...new Set(records.flatMap(r=>Object.keys(r.translated.usage)))].sort();
+    const usage=used.map(codon=>row(Bio.rna(codon),Bio.names[Bio.code[codon]],...records.map(r=>{
+      const n=r.translated.usage[codon]||0;
+      return n+' · '+(r.translated.codons.length?pct(n/r.translated.codons.length):'—');
+    }))).join('');
+    html+='<details open><summary>Codon usage</summary><p>Counts and percentages include the first stop codon. Only observed codons are listed.</p>'+
+      (usage?table(['mRNA','Meaning',...records.map(r=>r.label)],usage):'No complete codons.')+'</details>';
+  }
+  html+=`<details id="manual"><summary>Compare your own protein sequences</summary>
+    <p>Use the 20 standard one-letter amino acid codes, up to 2,000 residues per field. Omit stop symbols and gaps.</p>
+    <div class="pair">${['Reference','Sample'].map((s,i)=>`<div><label for="custom${i}">${s} protein</label>
+    <textarea id="custom${i}" spellcheck="false" rows="2">${esc(customProteins[i])}</textarea></div>`).join('')}</div>
+    <div id="customResult"></div></details>`;
+  return html;
+}
+
+function showProteins(el,a,b) {
+  if(!a || !b) {el.innerHTML='<p>Two nonempty protein sequences are required for a protein alignment.</p>';return;}
+  const result=Bio.align(a,b);
+  el.innerHTML=`<div class="dark"><h3>Protein alignment · ${pct(result.identity)} identity</h3>
+    <div class="matrix" tabindex="0"></div><p class="small">${result.matches} exact matches · ${result.differences} differing columns · Global alignment with the same scoring as DNA.</p></div>`;
+  drawMatrix(el.querySelector('.matrix'),result);
+}
+function customComparison() {
+  const values=customProteins.map(s=>s.replace(/\s/g,'').toUpperCase());
+  if (values.some(s=>s.length>Bio.MAX || /[^ACDEFGHIKLMNPQRSTVWY]/.test(s))) {
+    $('customResult').innerHTML='<p class="error">Check the amino acid alphabet and length.</p>';
+    return;
+  }
+  showProteins($('customResult'),...values);
+}
+function orfPanel() {
+  return intro('Open reading frames','An open reading frame (ORF) is a possible place to make a protein. We look for ATG followed by a stop in the same groups of three. We check three starting offsets on both strands. Positions include the stop and count backward on the opposite strand. A match alone cannot prove a cell makes this protein.')+
+    records.map(r=>{
+      const found=r.regions;
+      const rows=found.map((o,i)=>row(o.frame,o.from+' → '+o.to,o.stop,o.length,
+        `<button class="outline" data-orf="${r.id}" data-index="${i}">View</button>`)).join('');
+      return `<h3>${r.label} · ${found.length} complete ORF${found.length===1?'':'s'}</h3>`+
+        (rows?table(['Frame','Start → End','Stop','Amino acids','Inspect'],rows):'<p>No complete ATG-to-stop region found.</p>');
+    }).join('');
+}
+function showORF(button) {
+  const r=getRecord(button.dataset.orf), o=r.regions[Number(button.dataset.index)];
+  $('orfTitle').textContent=r.label+' · Frame '+o.frame;
+  $('orfDetail').innerHTML=`<p>Bases ${o.from} → ${o.to} · ${o.length} amino acids</p>`+
+    output('orfDNA','Coding DNA · 5′ → 3′',o.sequence)+
+    output('orfProtein','Protein',Bio.translate(o.sequence).protein);
+  $('orfDialog').showModal();
+}
+function renderStudy() {
+  if (Learn.active) return;
+  document.querySelectorAll('#modules button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.module===view)));
+  highlightImpact();
+  $('study').hidden=view==='tree';
+  $('phylogeny').hidden=view!=='tree';
+  if (view==='tree') return;
+  if (!records.length && view!=='protein') {
+    const headings={impact:'Mutation Impact Explorer',strands:'DNA & RNA',orf:'Open reading frames'};
+    $('study').innerHTML=intro(headings[view],'Add a valid sequence above or choose a built-in example.');
+    return;
+  }
+  const panels={impact:impactsPanel,strands:strandsPanel,protein:proteinPanel,orf:orfPanel};
+  $('study').innerHTML=panels[view]();
+  if (view==='impact' && changes.length) {
+    $('kindFilter').onchange=e=>{
+      filterKind=e.target.value;
+      focusChange(visibleImpacts()[0].index);
+      $('kindFilter').focus({preventScroll:true});
+    };
+  }
+  if (view==='protein') {
+    if ($('proteins')) showProteins($('proteins'),...records.map(r=>r.translated.protein));
+    $('manual').addEventListener('toggle',()=>{ if ($('manual').open) customComparison(); });
+    for(const i of [0,1]) $('custom'+i).oninput=e=>{customProteins[i]=e.target.value;customComparison();};
+  }
+}
+function selectPanel(key) {
+  view=key;renderStudy();
+  jump('modules');
+}
+
+function treeGraphic(tree,mini=false) {
+  const step=mini?33:34;
+  const height=tree.root.members.length*step+(mini?18:32);
+  const width=mini?352:750;
+  let y=mini?-8:0,lines='',labels='';
+  function draw(n,depth) {
+    const span=mini?166:365;
+    const x=tree.root.height?14+span*(1-n.height/tree.root.height):14+depth*(span/(tree.root.members.length-1));
+    if (!n.left) {
+      y+=step;
+      const max=mini?15:28;
+      const name=n.name.length>max?n.name.slice(0,max-1)+'…':n.name;
+      labels+=`<circle cx="${x}" cy="${y}" r="4" fill="#06785c"/>
+      <text x="${x+12}" y="${y+5}" font-size="14" fill="#133f3d">${n.members[0]+1}. ${esc(name)}</text>`;
+      return {x,y};
+    }
+    const a=draw(n.left,depth+1),b=draw(n.right,depth+1);
+    lines+=`<path d="M ${a.x} ${a.y} H ${x} V ${b.y} H ${b.x}"/>`;
+    return {x,y:(a.y+b.y)/2};
+  }
+  draw(tree.root,0);
+  return `<svg role="img" aria-label="UPGMA tree of input records" viewBox="0 0 ${width} ${height}"><g stroke="#397f75" stroke-width="2" fill="none">${lines}</g>${labels}</svg>`;
+}
+function resetTree() {
+  treeSet=null; treeView='pair'; renderPreview();
+  $('treeResult').replaceChildren();$('treeError').textContent='';
+}
+function buildTree() {
+  resetTree();
+  try {
+    const data=Bio.fasta($('family').value,12,1000);
+    const t=Bio.tree(data);
+    treeSet={data,tree:t}; treeView='dataset';renderPreview();
+    const matrix=table(['Record',...data.map((r,i)=>i+1)],data.map((r,i)=>row(
+      (i+1)+'. '+esc(r.name), ...t.distances[i].map(p=>pct(p)))).join(''));
+    $('treeResult').innerHTML=`<div class="row"><h3>UPGMA tree</h3><button id="saveTree" class="outline">Download Newick</button></div>
+      <div class="scroll">${treeGraphic(t)}</div>
+      <p>${t.root.height?'Shorter paths indicate smaller distances.':'All sequences are identical. Branch spacing is illustrative.'}
+      Clusters use average pairwise differences, including gaps. UPGMA assumes equal evolutionary rates. This exploratory tree cannot establish ancestry.</p>
+      <h3>Pairwise distance</h3>${matrix}`;
+    $('saveTree').onclick=()=>download(t.newick+'\n','genecompare.nwk','text/plain');
+  } catch(e) { $('treeError').textContent=e.message; }
+}
+$('family').oninput=resetTree;
+$('buildTree').onclick=buildTree;
+$('treeExample').onclick=()=>{
+  $('family').value='>Birch\nATGGCTGAACTGTAA\n>Cedar\nATGGCCGAACTGTAA\n>Elm\nATGTTTGCCATGTAA\n>Oak\nATGTTTGCAATGTAA';
+  buildTree();
+};
+$('usePair').onclick=()=>{
+  if (records.length!==2){$('treeError').textContent='Enter two sequences above first.';return;}
+  $('family').value=records.map(r=>'>'+(r.name||r.label)+'\n'+r.dna).join('\n');
+  buildTree();
+};
+
+// FASTA files never leave the browser.
+async function loadFile(input,destination,error) {
+  const file=input.files[0];
+  if (!file) return;
+  input.value='';
+  try {
+    if (file.size>1000000) throw Error('Choose a text FASTA file smaller than 1 MB.');
+    const value=await file.text();
+    $(destination).value=value;
+    $(error).textContent='';
+    if (destination==='family') buildTree();
+  } catch(e) { $(error).textContent=e.message; }
+}
+$('file').onchange=e=>loadFile(e.target,'fastaText','importError');
+$('treeFileButton').onclick=()=>$('treeFile').click();
+$('treeFile').onchange=e=>loadFile(e.target,'family','treeError');
+$('importConfirm').onclick=()=>{
+  try {
+    const raw=$('fastaText').value;
+    const data=Bio.fasta(raw);
+    const target=$('importTarget').value;
+    if (target==='tree' || data.length>2) {
+      if (data.length<2 || data.some(r=>r.dna.length>1000)) throw Error('Phylogeny needs 2–12 records of up to 1,000 bases each.');
+      $('family').value=raw;
+      $('importer').close();
+      selectPanel('tree'); buildTree();
+      $('phylogeny').scrollIntoView({block:'start'});
+    } else {
+      const targets=target==='sample'?['sample','reference']:sides;
+      data.forEach((r,i)=>{
+        $(targets[i]).value=r.dna;
+        inputLabels[targets[i]]=r.name; delete origins[targets[i]]; treeView='pair';
+      });
+      $('importer').close();
+      if (view==='tree') view='impact';
+      update(); toast('Imported '+data.length+' FASTA record'+(data.length===1?'':'s'));
+    }
+    $('fastaText').value='';
+    $('importError').textContent='';
+  } catch(e) { $('importError').textContent=e.message; }
+};
+
+let lookup=null;
+$('fetcher').onclose=()=>lookup?.abort();
+$('ncbiForm').oninput=()=>{
+  lookup?.abort();
+  $('fetchLink').hidden=true;
+  $('fetchStatus').textContent='';
+};
+$('ncbiForm').onsubmit=async event=>{
+  event.preventDefault();
+  if (lookup) return;
+  const status=$('fetchStatus'), link=$('fetchLink');
+  status.className='error';
+  link.hidden=true;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),15000);
+  try {
+    const start=Number($('start').value), end=Number($('end').value);
+    const url=Bio.fetchURL($('accession').value,start,end);
+    const target=$('fetchTarget').value;
+    link.href=url;
+    lookup=controller;
+    $('fetchBtn').disabled=true;
+    status.className=''; status.textContent='Getting the FASTA record…';
+    const response=await fetch(url,{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer'});
+    if (!response.ok) throw Error('NCBI returned HTTP '+response.status+'. Check the accession and range.');
+    const raw=await response.text();
+    if (!raw.trimStart().startsWith('>')) throw Error('No FASTA returned. Check the accession and range.');
+    const [record]=Bio.fasta(raw,1);
+    if (record.dna.length>end-start+1) throw Error('The response exceeds the requested range.');
+    if (controller.signal.aborted || !$('fetcher').open) return;
+    $(target).value=record.dna;
+    inputLabels[target]=record.name; treeView='pair';
+    const accession=record.name.split(/[:\s]/)[0];
+    origins[target]={accession,start,end:start+record.dna.length-1,date:new Date().toISOString().slice(0,10)};
+    if(view==='tree') view='impact';
+    $('fetcher').close();update();
+    toast('Loaded '+record.dna.length+' bases from NCBI');
+  } catch(e) {
+    status.className='error';
+    status.textContent=e.name==='TypeError'||e.name==='AbortError'?
+      'The request did not complete. Open the FASTA link and paste the record into Import FASTA.':e.message;
+    link.hidden=!lookup;
+  } finally {
+    clearTimeout(timeout);
+    lookup=null;
+    $('fetchBtn').disabled=false;
+  }
+};
+function blastPreview() {
+  const seq=getRecord($('blastTarget').value)?.dna||'';
+  $('query').value=seq;
+  $('blastSubmit').disabled=$('backupCopy').disabled=!seq;
+}
+$('blastTarget').onchange=blastPreview;
+$('backupCopy').onclick=()=>copy($('query'),$('backupCopy'));
+// Keep citations attached to retrieved records only while their contents are unchanged.
+function provenance(r) {
+  const ref=origins[r.id];
+  if (!ref) return r.name ? 'FASTA · '+esc(r.name) : 'Entered locally';
+  if (ref.example) return 'Synthetic example · '+esc(ref.example);
+  const href='https://www.ncbi.nlm.nih.gov/nuccore/'+encodeURIComponent(ref.accession);
+  return `<a href="${href}" target="_blank" rel="noopener noreferrer">NCBI · ${esc(ref.accession)} ↗</a> · bases ${ref.start}–${ref.end} · retrieved ${ref.date}`;
+}
+function references() {
+  return `<ul class="sources">${records.map(r=>`<li><b>${r.label}</b> · ${provenance(r)}</li>`).join('')}
+    <li><a target="_blank" rel="noopener noreferrer" href="https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi#SG1">NCBI · Standard genetic code (table 1)</a></li>
+    <li><a target="_blank" rel="noopener noreferrer" href="https://pubmed.ncbi.nlm.nih.gov/5420325/">Needleman &amp; Wunsch (1970)</a> · global alignment</li>
+    <li><a target="_blank" rel="noopener noreferrer" href="https://pubmed.ncbi.nlm.nih.gov/7265238/">Smith &amp; Waterman (1981)</a> · local alignment</li></ul>
+    <p class="small">Codon labels are calculated locally from the selected reading frame. They are not database annotations.</p>`;
+}
+function overviewTree() {
+  if (treeSet && (treeView==='dataset'||!whole)) return {tree:treeSet.tree, label:'Separate FASTA dataset · '+treeSet.data.length+' records'};
+  if (whole) return {tree:Bio.pairTree(whole), label:'Current pair · '+pct(1-whole.identity)+' distance'};
+  return null;
+}
+function reportAlignment(aln) {
+  if(!aln.length) return '<p>No positive-scoring region.</p>';
+  let html='';
+  for(let i=0;i<aln.length;i+=48) {
+    const slice=aln.columns.slice(i,i+48);
+    const line=key=>slice.map(c=>c.kind==='Match'?c[key]:'<mark>'+c[key]+'</mark>').join('');
+    html+=`<pre>Ref  ${line('a')}\nTest ${line('b')}</pre>`;
+  }
+  return html;
+}
+function makeReport() {
+  const method={global:'Global · Needleman–Wunsch',local:'Local · Smith–Waterman',position:'Position by position'};
+  const dataset=overviewTree();
+  const rows=records.map(r=>row(r.label,r.dna.length,pct(r.stats.gc),r.regions.length,r.translated.protein.length,r.translated.stop??'None')).join('');
+  let body=`<header>GeneCompare · ${new Date().toISOString().slice(0,10)} UTC</header>
+    <h1>Sequence analysis report</h1>
+    <p>Frame +${frame} · 5′ to 3′ coding DNA · Standard code · First stop ends translation.</p>
+    ${rows?table(['Sequence','Length (nt)','GC','ORFs','Protein (aa)','Stop base'],rows):''}`;
+  if (whole) {
+    const window=active.length ? 'Reference '+Bio.range(active.startA,active.endA)+' · Sample '+Bio.range(active.startB,active.endB) : 'No aligned interval';
+    body+=`<h2>DNA comparison</h2><p>${method[active.mode]} · ${window}</p>
+      <p><b>${pct(active.identity)} similarity</b> · ${active.matches} matches · ${active.length} columns · ${active.differences} differing columns · Score ${active.score}</p>
+      <p>Scoring uses +2 for a match, −1 for a mismatch and −2 per gap column. Identity includes gaps. Ties prefer diagonal, then a gap in the sample, then a gap in the reference.</p>
+      ${reportAlignment(active)}
+      <h2>Mutation Impact Explorer</h2>
+      <p><b>${counts.total} inferred events</b> · ${counts.substitutions} substitutions · ${counts.insertions} insertions · ${counts.deletions} deletions</p>
+      <p>Counts use the full global alignment, one event per substituted base or contiguous gap run. This table groups substitutions by reference codon and includes all categories.</p>
+      ${whole.tied?'<p>'+tieNote+'</p>':''}<p><b>${consequenceNote}</b></p>
+      ${active.mode!=='global'?'<h3>Global alignment used for classification</h3>'+reportAlignment(whole):''}
+      ${changes.length?table(['Ref. base','DNA','Codon / length','Amino acid','Type','Interpretation'],changes.map(e=>
+        row(e.where,e.change,e.detail,e.amino||'—',e.kind,e.effect)).join('')):'<p>No differences.</p>'}`;
+  }
+  for (const r of records) {
+    const t=r.translated;
+    body+=`<h2>${r.label} sequence</h2><p>${provenance(r)}</p>
+      <p>${Object.entries(r.stats.counts).map(([b,n])=>b+' '+n).join(' · ')}</p>
+      <h3>DNA</h3><code>${r.dna}</code><h3>mRNA</h3><code>${Bio.rna(r.dna)}</code>
+      <h3>Protein</h3><code>${t.protein||'No translated residues'}</code>
+      <h3>Complete ORFs</h3>${r.regions.length?table(['Frame','First base','Last base','Stop','Length (aa)'],
+        r.regions.map(o=>row(o.frame,o.from,o.to,o.stop,o.length)).join('')):'<p>None found.</p>'}`;
+  }
+  if(dataset) body+=`<h2>Exploratory UPGMA tree</h2><p>${dataset.label}. Distance is one minus full alignment identity. This tree does not establish ancestry.</p>${treeGraphic(dataset.tree)}`;
+  body+='<h2>Sources &amp; methods</h2>'+references();
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>GeneCompare report</title>
+    <style>body{margin:auto;padding:32px 5%;max-width:960px;color:#173435;font:15px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+    header,h2,a{color:#076450}header{border-bottom:2px solid;padding-bottom:12px}h2{border-top:1px solid #cbded9;padding-top:14px}
+    table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}tr,pre,svg{break-inside:avoid}thead{background:#e5f2eb}
+    th,td{border-bottom:1px solid #cbded9;padding:7px;vertical-align:top}code,pre{font:14px/1.6 monospace}pre{overflow:auto;padding:9px;background:#f1f6f3}
+    svg{max-width:750px;width:100%}mark{background:#ffcca3;font-weight:bold}h1,h2,h3{break-after:avoid}
+    @media print{body{padding:0;font-size:11pt}table{font-size:9pt}pre{font-size:10pt}mark{text-decoration:underline}}
+    @media screen and (max-width:650px){.scroll{overflow:auto}table{min-width:550px}}</style></head><body>${body}</body></html>`;
+}
+$('saveReport').onclick=()=>{
+  const date=new Date().toISOString().slice(0,10);
+  download(makeReport(),'GeneCompare-'+date+'.html','text/html;charset=utf-8');
+  $('reportDialog').close();
+};
+
+
+function openDialog(id) {
+  if(pending) {clearTimeout(pending);pending=null;update();}
+  if(id==='glossary') return Learn.showWords();
+  if(id==='sources') $('sourceList').innerHTML=references();
+  if(id==='blast') {
+    update();
+    if (!records.length) {toast('Enter a valid sequence before opening BLAST.');return;}
+    $('blastTarget').innerHTML=records.map(r=>`<option value="${r.id}">${r.label} · ${r.dna.length} nt</option>`).join('');
+    blastPreview();
+  }
+  if(id==='fetcher') {$('fetchStatus').textContent=''; $('fetchLink').hidden=true;}
+  $(id).showModal();
+}
+document.addEventListener('click',event=>{
+  const button=event.target.closest('button');
+  if (!button) return;
+  const data=button.dataset;
+  if (data.impact!==undefined) {
+    const name=button.textContent;
+    focusChange(Number(data.impact),data.locate!==undefined,data.column!==undefined || data.explain!==undefined);
+    if (['Next →','← Prev'].includes(name)) {
+      const nav=Array.from(document.querySelectorAll('.stepper button'));
+      const target=nav.find(b=>b.textContent===name&&!b.disabled)||nav.find(b=>!b.disabled);
+      target?.focus({preventScroll:true});
+    }
+    return;
+  }
+  if (data.dialog) openDialog(data.dialog);
+  if (data.close!==undefined) button.closest('dialog').close();
+  if (data.jump) jump(data.jump);
+  if (data.module) selectPanel(data.module);
+  if (data.copy) copy($(data.copy),button);
+  if (data.orf) showORF(button);
+});
+for(const id of sides) {
+  $(id).oninput=()=>{
+    delete inputLabels[id]; delete origins[id]; treeView='pair';
+    // For longer entries, coalesce keystrokes before allocating a new alignment.
+    clearTimeout(pending);
+    if($('reference').value.length*$('sample').value.length>250000){
+      $(id+'Output').replaceChildren();
+      $('csv').hidden=true; $('reportBtn').disabled=true; $('learnReport').disabled=true;
+      pending=setTimeout(update,100);
+    } else update();
+  };
+}
+$('examples').onchange=e=>loadExample(e.target.value);
+$('clear').onclick=()=>{
+  if (sides.some(id=>$(id).value) || $('family').value || $('fastaText').value || customProteins.some(Boolean)) {
+    undoState={values:sides.map(id=>$(id).value),origins,inputLabels,treeSet,treeView,view,customProteins,
+      family:$('family').value,raw:$('fastaText').value,frame:$('frame').value,mode:$('mode').value};
+    $('undoClear').hidden=false;
+  }
+  inputLabels={}; origins={}; treeView='pair';
+  customProteins=['','']; $('family').value=''; $('fastaText').value=''; resetTree();
+  for (const id of sides) $(id).value='';
+  view='impact';update();$('reference').focus();
+};
+$('undoClear').onclick=()=>{
+  if(!undoState) return;
+  const saved=undoState;
+  undoState=null; $('undoClear').hidden=true;
+  sides.forEach((id,i)=>$(id).value=saved.values[i]);
+  origins=saved.origins;inputLabels=saved.inputLabels;customProteins=saved.customProteins;
+  $('family').value=saved.family; $('fastaText').value=saved.raw;
+  if(saved.treeSet) buildTree();
+  treeView=saved.treeView;view=saved.view;
+  $('frame').value=saved.frame;$('mode').value=saved.mode;
+  update();$('reference').focus();
+};
+$('frame').onchange=update;
+$('mode').onchange=renderDashboard;
+$('csv').onclick=exportAlignment;
+$('analyze').onclick=()=>{
+  if (pending) update();
+  const invalid=sides.find(id=>$(id+'Error').textContent);
+  if (invalid) { $(invalid).focus();return; }
+  if (!records.length) { $('reference').focus();return; }
+  $('results').focus({preventScroll:true});
+  $('results').scrollIntoView({block:'start'});
+};
+let resizeTimer;
+window.addEventListener('resize',()=>{
+  clearTimeout(resizeTimer);
+  resizeTimer=setTimeout(()=>{
+    if(active && $('dnaMap')) {drawMatrix($('dnaMap'),active);highlightImpact();}
+    if(!Learn.active && view==='protein'){
+      if ($('proteins')) showProteins($('proteins'),...records.map(r=>r.translated.protein));
+      if ($('manual')?.open) customComparison();
+    }
+  },100);
+});
+Learn.init();
+loadExample('coding');
+
+.whyShort { font-size:15px; margin:1px 0 6px; color:var(--ink) }
+.whyShort .term { margin-left:4px }

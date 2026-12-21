@@ -34,8 +34,11 @@ const Learn = (() => {
   function lookup(term='') {
     const query=term.trim().toLowerCase();
     const items=dictionary.filter(pair=>pair.join(' ').toLowerCase().includes(query));
+    const exact=items.findIndex(([name])=>name.toLowerCase()===query);
+    if (exact>0) items.unshift(...items.splice(exact,1));
     $('termCount').textContent=items.length ? '' : 'No match yet. Try part of the word, like “codon”.';
     $('terms').innerHTML=items.map(([name,meaning])=>`<dt>${esc(name)}</dt><dd>${esc(meaning)}</dd>`).join('');
+    $('terms').scrollTop=0;
   }
   function showWords(term='') {
     $('termSearch').value=term;
@@ -71,7 +74,7 @@ const Learn = (() => {
         <strong class="${name==='Stop'?'halt':''}">${name}</strong></div>`;
     }).join('')}</div>`;
   }
-  const codeHint=()=>`A ${word('codon')} is a group of three mRNA letters. Each group tells the cell to add an ${word('amino acid')} to a protein or to stop.`;
+  const codeHint=()=>`Cells read ${word('mRNA')} in groups of three letters. Each group, called a ${word('codon')}, tells the cell to add one protein building block (an ${word('amino acid')}) or to stop.`;
   function pager(index,n) {
     return `<div class="pager"><button class="outline" data-move="-1" ${index===0?'disabled':''}>← Back</button>
       <span>${index+1} of ${n}</span><button class="outline" data-move="1" ${index===n-1?'disabled':''}>Next →</button></div>`;
@@ -127,7 +130,14 @@ const Learn = (() => {
     const intro=event.codons?codeHint():'A dash in the comparison marks a gap. The app lines up the letters on both sides so you can see what changed.';
     const explanationLabel=event.codons ? 'Codon '+event.codons[0].number+' · '+pos : 'Reference · '+pos;
     const proteinLengths=records.map(r=>r.translated.protein.length);
-    const summary=`Reference · ${amount(proteinLengths[0])} &nbsp; / &nbsp; Sample · ${amount(proteinLengths[1])}`;
+    const summary=`<b>Predicted lengths${changes.length>1?' with all changes':''}</b> · Reference ${amount(proteinLengths[0])} &nbsp; / &nbsp; Sample ${amount(proteinLengths[1])}`;
+    const earlierStop=proteinLengths[1]<proteinLengths[0] && !whole.gaps ? changes.findIndex(e=>e.kind==='Nonsense') : -1;
+    let link='';
+    if (earlierStop!==-1 && earlierStop!==selectedImpact) {
+      const stop=changes[earlierStop];
+      const where=stop.columns.length===1?'base '+stop.where:'bases '+stop.where;
+      link=`<p class="whyShort">A different change makes the sample stop early. <button class="term" data-impact="${earlierStop}" data-explain>See ${where} →</button></p>`;
+    }
     return `<div class="row lessonTop">${step(3,'What does it mean?')}${pager(selectedImpact,changes.length)}</div>
       <p class="hintText">${event.kind==='Unclassified'?codeHint():intro}</p>
       <div aria-live="polite"><div class="concept">
@@ -136,7 +146,7 @@ const Learn = (() => {
         <div class="finding">${tag(event.kind)}<h3>${heading}</h3><p>${text}</p></div>
       </div></div>
       <div class="row lengths"><span>${summary}</span>${action('protein','See both proteins')}</div>
-      <p class="limit">We read from base ${frame} to the first stop. These predictions alone can’t tell us whether a protein works differently.${whole.tied?' Some letters line up equally well in more than one place, so the predicted changes can vary.':''}</p>
+      ${link}<p class="limit">We read from base ${frame} to the first stop. These predictions alone can’t tell us whether a protein works differently.${whole.tied?' Some letters line up equally well in more than one place, so the predicted changes can vary.':''}</p>
       ${quiz(['Insertion','Deletion'].includes(event.kind)?'gap':event.kind)}`;
   }
 
