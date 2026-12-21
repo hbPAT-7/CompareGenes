@@ -1,0 +1,485 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const sides = ['reference','sample'];
+const title = id => id==='reference' ? 'Reference' : 'Sample';
+const pct = n => n===null ? '—' : (100*n).toFixed(2)+'%';
+const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+  .replaceAll('"','&quot;').replaceAll("'","&#39;");
+const examples = {
+  coding:['ATGGCTGAATGGCCAAACGTTTAA','ATGGCCGACTGACCAAACGTTTAA'],
+  gap:['ATGGCTGAATGGCCAAACGTTTAA','ATGGCTCGAATGGCCAAACGTTTAA'],
+  original:['ATGCGATCGATCGGCTAGCTAG','ATGCGGTCGATCGACTAGCTAG'],
+  rna:['AUG GCU UAA','']
+};
+let records=[], whole=null, active=null, frame=1, view='impact', timer;
+let inputLabels={}, pending, customProteins=['',''];
+const getRecord = id => records.find(r=>r.id===id);
+const standard = 'Standard code · Frame +';
+const axisLabel = (r,idx) => r.label || (idx ? 'Sample' : 'Reference');
+
+function toast(text) {
+  clearTimeout(timer);
+  $('toast').textContent=text;
+  $('toast').hidden=false;
+  timer=setTimeout(()=>{ $('toast').hidden=true; },2800);
+}
+function download(text,filename,type) {
+  const file=new Blob([text],{type});
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(file);
+  link.download=filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(link.href),3000);
+}
+async function copy(source,button) {
+  const value=source.value ?? source.textContent;
+  if (!value) return;
+  try {
+    await navigator.clipboard.writeText(value);
+    if (button.isConnected) {
+      const original=button.dataset.label || button.textContent;
+      button.dataset.label=original;
+      button.textContent='Copied!';
+      setTimeout(()=>button.textContent=original,2000);
+    }
+  } catch {
+    source.focus();
+    if (source.select) source.select();
+    else window.getSelection().selectAllChildren(source);
+    button.textContent='Selected · use Copy';
+    setTimeout(()=>button.textContent=button.dataset.label || 'Copy',2600);
+  }
+}
+// Sequence fields contain only validated letters, never raw headers or error messages.
+function output(id,label,value,action='Copy',highlight=false) {
+  const text = highlight ? value.replace(/U+/g,'<mark>$&</mark>') : value;
+  return `<div class="output"><div class="row"><b>${label}</b>
+    <button data-copy="${id}" data-label="${action}" aria-label="${action} · ${label}">${action}</button>
+    </div><output tabindex="0" aria-label="${label}" id="${id}">${text}</output></div>`;
+}
+function table(head,body,cls='') {
+  return `<div class="scroll"><table class="${cls}"><thead><tr>${head.map(h=>'<th scope="col">'+h+'</th>').join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+const row = (...values) => '<tr>'+values.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+const pair = render => `<div class="${records.length===2?'pair':''}">${records.map(render).join('')}</div>`;
+const intro = (heading,desc) => `<h2>${heading}</h2><p>${desc}</p>`;
+
+function readInput(id) {
+  const field=$(id), raw=field.value, label=title(id);
+  let dna='', name=inputLabels[id] || '', error='';
+  const isRNA=/U/i.test(raw.replace(/^>.*$/gm,''));
+  try {
+    if (raw.trim().startsWith('>')) {
+      const [record]=Bio.fasta(raw,1);
+      dna=record.dna; name=record.name;
+    } else dna=Bio.normalize(raw);
+  } catch(e) { error=e.message; }
+  field.setAttribute('aria-invalid', String(Boolean(error)));
+  $(id+'Error').textContent=error;
+  const recordInfo=name ? `<div class="small" style="overflow-wrap:anywhere">${esc(name)}</div>` : '';
+  $(id+'Count').textContent=error?'Check input':(isRNA?'RNA':'DNA')+' · '+dna.length+' nt';
+  const out=$(id+'Output');
+  out.innerHTML=dna ? recordInfo+
+    output(id+'RNA','RNA · 5′ → 3′',Bio.rna(dna),'Copy RNA',true)+
+    output(id+'Reverse','Reverse complement · 5′ → 3′',Bio.reverseComplement(dna),'Copy DNA') : '';
+  return dna ? {id,label,dna,name,stats:Bio.composition(dna),translated:Bio.translate(dna,frame)} : null;
+}
+
+function update() {
+  clearTimeout(pending);
+  frame=Number($('frame').value);
+  records=sides.map(readInput).filter(Boolean);
+  const two=records.length===2;
+  whole=two ? Bio.align(records[0].dna,records[1].dna) : null;
+  const positional=$('mode').querySelector('option[value="position"]');
+  positional.disabled=two && records[0].dna.length!==records[1].dna.length;
+  if (positional.disabled && $('mode').value==='position') $('mode').value='global';
+  $('context').textContent=two?'Both inputs use the same coding frame.':'Translation begins at the selected base.';
+  renderDashboard();
+  renderStudy();
+}
+
+function loadExample(key) {
+  if(!examples[key]) return;
+  inputLabels={};
+  [$('reference').value,$('sample').value]=examples[key];
+  $('frame').value='1'; $('mode').value='global';
+  $('examples').value='';
+  view=key==='rna'?'protein':'impact';
+  update();
+}
+
+// Show real positions on each side of gaps. The same viewer works for proteins.
+function drawMatrix(el,aln) {
+  if (!aln?.length) {el.innerHTML='<p class="small">No positive-scoring local match. Try global alignment to see all positions.</p>';return;}
+  const w=el.clientWidth;
+  const cols=w>=800?24:w>=490?12:w>=365?9:w>=292?7:6;
+  const rows=[];
+  for(let start=0;start<aln.length;start+=cols) {
+    const chunk=aln.columns.slice(start,start+cols);
+    const positions=side=>chunk.map(c=>`<span class="pos ${c.a===c.b?'':'changed'}">${c[side]??'·'}</span>`).join('');
+    const cells=key=>chunk.map(c=>{
+      const cls=c.kind==='Match'?'':c.kind==='Substitution'?'diff':'gap';
+      return `<b title="${c.kind} · Ref ${c.i??'–'} / Sample ${c.j??'–'}" class="${cls}">${c[key]}</b>`;
+    }).join('');
+    const line=(name,content)=>`<div class="block" style="grid-template-columns:${w<480?60:76}px repeat(${cols},minmax(0,1fr))"><span class="axis">${name}</span>${content}</div>`;
+    rows.push(`<div class="chunk">${line('Position',positions('i'))}${line('Reference',cells('a'))}${line('Sample',cells('b'))}${aln.gaps || aln.startA!==aln.startB ? line('Position',positions('j')):''}</div>`);
+  }
+  el.innerHTML=rows.join('');
+}
+function metric(label,value) {
+  return `<div class="metric"><strong>${value}</strong><span>${label}</span></div>`;
+}
+function renderDashboard() {
+  const mode=$('mode').value;
+  active=whole ? (mode==='global'?whole:Bio.align(records[0].dna,records[1].dna,mode)) : null;
+  $('mode').hidden=!active;
+  $('csv').hidden=!active?.length;
+  $('dashTitle').textContent=active?'DNA alignment':records.length?'Sequence overview':'Analysis dashboard';
+  const map=$('alignment');
+  const lengths=records.map(r=>r.dna.length).join(' / ');
+  const gc=records.map(r=>pct(r.stats.gc)).join(' / ');
+  $('metrics').innerHTML=(active ? metric(mode==='local'?'Local identity':'Identity',pct(active.identity))+
+    metric('Differences',active.length?active.differences:'—'):'')+
+    (records.length?metric('Length (nt)',lengths)+metric('GC content',gc):'');
+  if (!active) {
+    map.innerHTML='<p class="small">'+(records.length?
+      'Add a second valid sequence to compare. You can explore the current sequence below.':
+      'Enter DNA or mRNA, import FASTA, or choose an example to start.')+'</p>';
+    return;
+  }
+  const loc=mode==='local' && active.length ? `Local region · Reference ${Bio.range(active.startA,active.endA)} · Sample ${Bio.range(active.startB,active.endB)}. Outside bases are excluded from identity.` : '';
+  map.innerHTML=`<div class="matrix" id="dnaMap" aria-label="DNA alignment by position" tabindex="0"></div>
+    <div class="row legend"><span>${active.matches} matches · ${active.gaps} gap columns · Score ${active.score}</span>
+    <span><i class="swatch"></i>Substitution <i class="swatch gap"></i>Insertion / deletion</span></div>
+    <p class="small">${loc} Length and GC show the full reference / sample. Identity includes gaps.</p>`;
+  drawMatrix($('dnaMap'),active);
+}
+function exportAlignment() {
+  if(!active?.length) return;
+  const rows=['Column,Reference position,Reference,Sample position,Sample,Result'];
+  active.columns.forEach((c,k)=>rows.push([k+1,c.i??'',c.a,c.j??'',c.b,c.kind].join(',')));
+  download(rows.join('\r\n')+'\r\n','genecompare-'+active.mode+'.csv','text/csv');
+}
+function impactsPanel() {
+  let html=intro('Mutation Impact Explorer',
+    `Whole-sequence alignment · Frame +${frame} · Standard code. Positions refer to the reference. Changes in one codon are interpreted together.`);
+  if (!whole) return html+'<p>Add a reference and sample to classify differences. Use Proteins &amp; codons to translate just one input.</p>';
+  const result=Bio.impacts(whole,frame);
+  if (!result.length) return html+'<div class="box">The normalized sequences match at every position.</div>';
+  const style={Missense:'missense',Nonsense:'nonsense','Stop lost':'lost',Insertion:'indel',Deletion:'indel',Unclassified:'unknown'};
+  html+=table(['Position','DNA change','Codon & amino acid','Classification','Interpretation'],result.map(e=>
+    row(e.where,`<span class="mono">${e.change}</span>`,
+      `<span class="mono">${e.detail}</span><small>${e.amino||''}</small>`,
+      `<span class="badge ${style[e.kind]||''}">${e.kind}</span>`,e.effect)).join(''),'impact');
+  html+=`<div class="box">${records.map(r=>`<b>${r.label}</b> · ${r.translated.protein.length} amino acids · ${r.translated.stop?'Stop at base '+r.translated.stop:'No in-frame stop'}`).join('<br>')}</div>
+    <p>These are predicted coding consequences. Gap placement can be ambiguous. The sequences alone cannot establish a change in function.</p>
+    <button class="outline" data-module="protein">Compare translated proteins →</button>`;
+  return html;
+}
+function strandsPanel() {
+  return intro('DNA & RNA','Read the coding DNA and RNA from 5′ to 3′. The paired complement runs in the opposite direction. GC content is (G + C) divided by length.')+
+    pair(r=>`<section><h3>${r.label} · ${pct(r.stats.gc)} GC</h3>
+      <div>${Array.from(Bio.bases,b=>{
+        const n=r.stats.counts[b],f=n/r.dna.length;
+        return `<div class="bar"><b>${b}</b><div class="track"><i style="width:${f*100}%"></i></div><span>${n}</span><span>${pct(f)}</span></div>`;
+      }).join('')}</div>
+      ${output(r.id+'DNA','Coding DNA · 5′ → 3′',r.dna)}
+      ${output(r.id+'Comp','Complement · 3′ → 5′',Bio.complement(r.dna))}
+      ${output(r.id+'RC','Reverse complement · 5′ → 3′',Bio.reverseComplement(r.dna))}
+      ${output(r.id+'MRNA','mRNA · 5′ → 3′',Bio.rna(r.dna),'Copy RNA',true)}</section>`);
+}
+
+function proteinPanel() {
+  const description=standard+frame+'. Read from the selected base through the first stop. A start codon is not required for this preview. The stop signal is excluded from protein length.';
+  let html=intro('Protein translation',description);
+  html+=pair(r=>{
+    const t=r.translated;
+    const products=t.codons.map(c=>Bio.names[c.aa]).join(' – ');
+    const extra=t.stop ? 'Stop at base '+t.stop+'. '+t.remaining+' downstream bases excluded.'
+      : 'No stop. '+t.remaining+' trailing bases outside complete codons.';
+    return `<section><h3>${r.label} · ${t.protein.length} amino acids</h3>
+      <div class="chips">${t.codons.map(c=>`<span class="chip ${c.aa==='*'?'stop':''}" title="Base ${c.start} · ${Bio.names[c.aa]}"><b>${Bio.rna(c.triplet)}</b>${c.aa==='*'?'Stop':c.aa}</span>`).join('')}</div>
+      <div class="box product">${products||'No complete codon in this frame.'}</div>
+      ${t.protein?output(r.id+'Protein','Amino acid sequence',t.protein,'Copy protein'):''}
+      <p class="small">${extra}</p></section>`;
+  });
+  if (records.length===2) html+='<div id="proteins"></div>';
+  if (records.length) {
+    const used=[...new Set(records.flatMap(r=>Object.keys(r.translated.usage)))].sort();
+    const usage=used.map(codon=>row(Bio.rna(codon),Bio.names[Bio.code[codon]],...records.map(r=>{
+      const n=r.translated.usage[codon]||0;
+      return n+' · '+(r.translated.codons.length?pct(n/r.translated.codons.length):'—');
+    }))).join('');
+    html+='<details open><summary>Codon usage</summary><p>Counts and percentages include the first stop codon. Only observed codons are listed.</p>'+
+      (usage?table(['mRNA','Meaning',...records.map(r=>r.label)],usage):'No complete codons.')+'</details>';
+  }
+  html+=`<details id="manual"><summary>Compare your own protein sequences</summary>
+    <p>Use the 20 standard one-letter amino acid codes, up to 2,000 residues per field. Omit stop symbols and gaps.</p>
+    <div class="pair">${['Reference','Sample'].map((s,i)=>`<div><label for="custom${i}">${s} protein</label>
+    <textarea id="custom${i}" spellcheck="false" rows="2">${esc(customProteins[i])}</textarea></div>`).join('')}</div>
+    <div id="customResult"></div></details>`;
+  return html;
+}
+
+function showProteins(el,a,b) {
+  if(!a || !b) {el.innerHTML='<p>Two nonempty protein sequences are required for a protein alignment.</p>';return;}
+  const result=Bio.align(a,b);
+  el.innerHTML=`<div class="dark"><h3>Protein alignment · ${pct(result.identity)} identity</h3>
+    <div class="matrix" tabindex="0"></div><p class="small">${result.matches} exact matches · ${result.differences} differing columns · Global alignment with the same scoring as DNA.</p></div>`;
+  drawMatrix(el.querySelector('.matrix'),result);
+}
+function customComparison() {
+  const values=customProteins.map(s=>s.replace(/\s/g,'').toUpperCase());
+  if (values.some(s=>s.length>Bio.MAX || /[^ACDEFGHIKLMNPQRSTVWY]/.test(s))) {
+    $('customResult').innerHTML='<p class="error">Check the amino acid alphabet and length.</p>';
+    return;
+  }
+  showProteins($('customResult'),...values);
+}
+function orfPanel() {
+  return intro('Open reading frames','Scan all six frames, including nested ATG starts. A complete ORF ends at its first in-frame stop. Positions include the stop. Reverse-strand coordinates run from high to low. These candidates do not prove gene expression.')+
+    records.map(r=>{
+      const found=Bio.orfs(r.dna);
+      const rows=found.map((o,i)=>row(o.frame,o.from+' → '+o.to,o.stop,o.length,
+        `<button class="outline" data-orf="${r.id}" data-index="${i}">View</button>`)).join('');
+      return `<h3>${r.label} · ${found.length} complete ORFs</h3>`+
+        (rows?table(['Frame','Start → End','Stop','Amino acids','Inspect'],rows):'<p>No complete ATG-to-stop region found.</p>');
+    }).join('');
+}
+function showORF(button) {
+  const r=getRecord(button.dataset.orf), o=Bio.orfs(r.dna)[Number(button.dataset.index)];
+  $('orfTitle').textContent=r.label+' · Frame '+o.frame;
+  $('orfDetail').innerHTML=`<p>Bases ${o.from} → ${o.to} · ${o.length} amino acids</p>`+
+    output('orfDNA','Coding DNA · 5′ → 3′',o.sequence)+
+    output('orfProtein','Protein',Bio.translate(o.sequence).protein);
+  $('orfDialog').showModal();
+}
+function renderStudy() {
+  document.querySelectorAll('#modules button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.module===view)));
+  $('study').hidden=view==='tree';
+  $('phylogeny').hidden=view!=='tree';
+  if (view==='tree') return;
+  if (!records.length && view!=='protein') {
+    const headings={impact:'Mutation Impact Explorer',strands:'DNA & RNA',orf:'Open reading frames'};
+    $('study').innerHTML=intro(headings[view],'Add a valid sequence above or choose a built-in example.');
+    return;
+  }
+  const panels={impact:impactsPanel,strands:strandsPanel,protein:proteinPanel,orf:orfPanel};
+  $('study').innerHTML=panels[view]();
+  if (view==='protein') {
+    if ($('proteins')) showProteins($('proteins'),...records.map(r=>r.translated.protein));
+    $('manual').addEventListener('toggle',()=>{ if ($('manual').open) customComparison(); });
+    for(const i of [0,1]) $('custom'+i).oninput=e=>{customProteins[i]=e.target.value;customComparison();};
+  }
+}
+function selectPanel(key) {
+  view=key;renderStudy();
+  $('modules').scrollIntoView({block:'nearest'});
+}
+
+function treeGraphic(tree) {
+  const height=tree.root.members.length*34+32;
+  let y=0,lines='',labels='';
+  function draw(n,depth) {
+    const x=tree.root.height?20+365*(1-n.height/tree.root.height):20+depth*25;
+    if (!n.left) {
+      y+=34;
+      const name=n.name.length>28?n.name.slice(0,27)+'…':n.name;
+      labels+=`<circle cx="${x}" cy="${y}" r="4" fill="#06785c"/>
+      <text x="${x+12}" y="${y+5}" font-size="14" fill="#133f3d">${n.members[0]+1}. ${esc(name)}</text>`;
+      return {x,y};
+    }
+    const a=draw(n.left,depth+1),b=draw(n.right,depth+1);
+    lines+=`<path d="M ${a.x} ${a.y} H ${x} V ${b.y} H ${b.x}"/>`;
+    return {x,y:(a.y+b.y)/2};
+  }
+  draw(tree.root,0);
+  return `<svg role="img" aria-label="UPGMA tree of input records" viewBox="0 0 750 ${height}"><g stroke="#397f75" stroke-width="2" fill="none">${lines}</g>${labels}</svg>`;
+}
+function resetTree() {
+  $('treeResult').replaceChildren();$('treeError').textContent='';
+}
+function buildTree() {
+  resetTree();
+  try {
+    const data=Bio.fasta($('family').value,12,1000);
+    const t=Bio.tree(data);
+    const matrix=table(['Record',...data.map((r,i)=>i+1)],data.map((r,i)=>row(
+      (i+1)+'. '+esc(r.name), ...t.distances[i].map(p=>pct(p)))).join(''));
+    $('treeResult').innerHTML=`<div class="row"><h3>UPGMA tree</h3><button id="saveTree" class="outline">Download Newick</button></div>
+      <div class="scroll">${treeGraphic(t)}</div>
+      <p>${t.root.height?'Shorter paths indicate smaller distances.':'All sequences are identical. Branch spacing is illustrative.'}
+      Clusters use average pairwise differences, including gaps. UPGMA assumes equal evolutionary rates. This exploratory tree cannot establish ancestry.</p>
+      <h3>Pairwise distance</h3>${matrix}`;
+    $('saveTree').onclick=()=>download(t.newick+'\n','genecompare.nwk','text/plain');
+  } catch(e) { $('treeError').textContent=e.message; }
+}
+$('family').oninput=resetTree;
+$('buildTree').onclick=buildTree;
+$('treeExample').onclick=()=>{
+  $('family').value='>Birch\nATGGCTGAACTGTAA\n>Cedar\nATGGCCGAACTGTAA\n>Elm\nATGTTTGCCATGTAA\n>Oak\nATGTTTGCAATGTAA';
+  buildTree();
+};
+$('usePair').onclick=()=>{
+  if (records.length!==2){$('treeError').textContent='Enter two sequences above first.';return;}
+  $('family').value=records.map(r=>'>'+(r.name||r.label)+'\n'+r.dna).join('\n');
+  buildTree();
+};
+
+// FASTA files never leave the browser.
+async function loadFile(input,destination,error) {
+  const file=input.files[0];
+  if (!file) return;
+  input.value='';
+  try {
+    if (file.size>1000000) throw Error('Choose a text FASTA file smaller than 1 MB.');
+    const value=await file.text();
+    $(destination).value=value;
+    $(error).textContent='';
+    if (destination==='family') buildTree();
+  } catch(e) { $(error).textContent=e.message; }
+}
+$('file').onchange=e=>loadFile(e.target,'fastaText','importError');
+$('treeFileButton').onclick=()=>$('treeFile').click();
+$('treeFile').onchange=e=>loadFile(e.target,'family','treeError');
+$('importConfirm').onclick=()=>{
+  try {
+    const raw=$('fastaText').value;
+    const data=Bio.fasta(raw);
+    const target=$('importTarget').value;
+    if (target==='tree' || data.length>2) {
+      if (data.length<2 || data.some(r=>r.dna.length>1000)) throw Error('Phylogeny needs 2–12 records of up to 1,000 bases each.');
+      $('family').value=raw;
+      $('importer').close();
+      selectPanel('tree'); buildTree();
+      $('phylogeny').scrollIntoView({block:'start'});
+    } else {
+      const targets=target==='sample'?['sample','reference']:sides;
+      data.forEach((r,i)=>{
+        $(targets[i]).value=r.dna;
+        inputLabels[targets[i]]=r.name;
+      });
+      $('importer').close();
+      if (view==='tree') view='impact';
+      update(); toast('Imported '+data.length+' FASTA record'+(data.length===1?'':'s'));
+    }
+    $('fastaText').value='';
+    $('importError').textContent='';
+  } catch(e) { $('importError').textContent=e.message; }
+};
+
+let lookup=null;
+$('fetcher').onclose=()=>lookup?.abort();
+$('ncbiForm').oninput=()=>{
+  lookup?.abort();
+  $('fetchLink').hidden=true;
+  $('fetchStatus').textContent='';
+};
+$('ncbiForm').onsubmit=async event=>{
+  event.preventDefault();
+  if (lookup) return;
+  const status=$('fetchStatus'), link=$('fetchLink');
+  status.className='error';
+  link.hidden=true;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),15000);
+  try {
+    const start=Number($('start').value), end=Number($('end').value);
+    const url=Bio.fetchURL($('accession').value,start,end);
+    const target=$('fetchTarget').value;
+    link.href=url;
+    lookup=controller;
+    $('fetchBtn').disabled=true;
+    status.className=''; status.textContent='Getting the FASTA record…';
+    const response=await fetch(url,{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer'});
+    if (!response.ok) throw Error('NCBI returned HTTP '+response.status+'. Check the accession and range.');
+    const raw=await response.text();
+    if (!raw.trimStart().startsWith('>')) throw Error('No FASTA returned. Check the accession and range.');
+    const [record]=Bio.fasta(raw,1);
+    if (record.dna.length>end-start+1) throw Error('The response exceeds the requested range.');
+    if (controller.signal.aborted || !$('fetcher').open) return;
+    $(target).value=record.dna;
+    inputLabels[target]=record.name;
+    if(view==='tree') view='impact';
+    $('fetcher').close();update();
+    toast('Loaded '+record.dna.length+' bases from NCBI');
+  } catch(e) {
+    status.className='error';
+    status.textContent=e.name==='TypeError'||e.name==='AbortError'?
+      'The request did not complete. Open the FASTA link and paste the record into Import FASTA.':e.message;
+    link.hidden=!lookup;
+  } finally {
+    clearTimeout(timeout);
+    lookup=null;
+    $('fetchBtn').disabled=false;
+  }
+};
+function blastPreview() {
+  const seq=getRecord($('blastTarget').value)?.dna||'';
+  $('query').value=seq;
+  $('blastSubmit').disabled=$('backupCopy').disabled=!seq;
+}
+$('blastTarget').onchange=blastPreview;
+$('backupCopy').onclick=()=>copy($('query'),$('backupCopy'));
+function openDialog(id) {
+  if(id==='blast') {
+    update();
+    if (!records.length) {toast('Enter a valid sequence before opening BLAST.');return;}
+    $('blastTarget').innerHTML=records.map(r=>`<option value="${r.id}">${r.label} · ${r.dna.length} nt</option>`).join('');
+    blastPreview();
+  }
+  if(id==='fetcher') {$('fetchStatus').textContent=''; $('fetchLink').hidden=true;}
+  $(id).showModal();
+}
+document.addEventListener('click',event=>{
+  const button=event.target.closest('button');
+  if (!button) return;
+  const data=button.dataset;
+  if (data.dialog) openDialog(data.dialog);
+  if (data.close!==undefined) button.closest('dialog').close();
+  if (data.module) selectPanel(data.module);
+  if (data.copy) copy($(data.copy),button);
+  if (data.orf) showORF(button);
+});
+for(const id of sides) {
+  $(id).oninput=()=>{
+    delete inputLabels[id];
+    // For longer entries, coalesce keystrokes before allocating a new alignment.
+    clearTimeout(pending);
+    if($('reference').value.length*$('sample').value.length>250000){
+      $(id+'Output').replaceChildren();
+      $('csv').hidden=true;
+      pending=setTimeout(update,100);
+    } else update();
+  };
+}
+$('examples').onchange=e=>loadExample(e.target.value);
+$('clear').onclick=()=>{
+  inputLabels={};
+  for (const id of sides) $(id).value='';
+  view='impact';update();$('reference').focus();
+};
+$('frame').onchange=update;
+$('mode').onchange=renderDashboard;
+$('csv').onclick=exportAlignment;
+$('analyze').onclick=()=>{
+  update();
+  if (!records.length) { $('reference').focus();return; }
+  $('results').focus({preventScroll:true});
+  $('results').scrollIntoView({block:'start'});
+};
+let resizeTimer;
+window.addEventListener('resize',()=>{
+  clearTimeout(resizeTimer);
+  resizeTimer=setTimeout(()=>{
+    if(active && $('dnaMap')) drawMatrix($('dnaMap'),active);
+    if(view==='protein'){
+      if ($('proteins')) showProteins($('proteins'),...records.map(r=>r.translated.protein));
+      if ($('manual')?.open) customComparison();
+    }
+  },100);
+});
+loadExample('coding');
