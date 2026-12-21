@@ -13,6 +13,7 @@ const examples = {
 };
 let changes=[], selectedImpact=0, filterKind='', columnMap=new Map();
 let records=[], whole=null, active=null, frame=1, view='impact', timer;
+let undoState=null;
 let origins={}, inputLabels={}, pending, customProteins=['',''];
 const getRecord = id => records.find(r=>r.id===id);
 const standard = 'Standard code · Frame +';
@@ -80,7 +81,7 @@ function readInput(id) {
   field.setAttribute('aria-invalid', String(Boolean(error)));
   $(id+'Error').textContent=error;
   const recordInfo=name ? `<div class="small" style="overflow-wrap:anywhere">${esc(name)}</div>` : '';
-  $(id+'Count').textContent=error?'Check input':(isRNA?'RNA':'DNA')+' · '+dna.length+' nt';
+  $(id+'Count').textContent=error?'Check input':(dna?(isRNA?'RNA':'DNA')+' · ':'')+dna.length+(dna.length===1?' base':' bases');
   const out=$(id+'Output');
   out.innerHTML=dna ? recordInfo+
     output(id+'RNA','RNA · 5′ → 3′',Bio.rna(dna),'Copy RNA',true)+
@@ -90,6 +91,14 @@ function readInput(id) {
 
 function update() {
   clearTimeout(pending);pending=null;
+  Learn.reset();
+  if (undoState && sides.some(id=>$(id).value)) {
+    undoState=null;
+    $('undoClear').hidden=true;
+  }
+  const exampleName=origins.reference?.example;
+  $('examples').value=exampleName && exampleName===origins.sample?.example ?
+    Object.keys(examples).find(key=>examples[key].every((seq,i)=>seq===$(sides[i]).value))||'' : '';
   frame=Number($('frame').value);
   records=sides.map(readInput).filter(Boolean);
   const two=records.length===2;
@@ -102,7 +111,7 @@ function update() {
   const positional=$('mode').querySelector('option[value="position"]');
   positional.disabled=two && records[0].dna.length!==records[1].dna.length;
   if (positional.disabled && $('mode').value==='position') $('mode').value='global';
-  $('context').textContent=two?'Both inputs use the same coding frame.':'Translation begins at the selected base.';
+  $('context').textContent=two?'Start grouping both sequences in threes at this base.':'Start grouping letters in threes at this base.';
   renderDashboard();
   renderStudy();
 }
@@ -196,13 +205,14 @@ function jump(id) {
 $('treeSource').onchange=e=>{treeView=e.target.value;renderPreview();};
 
 function renderDashboard() {
-  const mode=$('mode').value;
+  const mode=Learn.active?'global':$('mode').value;
   active=whole ? (mode==='global'?whole:Bio.align(records[0].dna,records[1].dna,mode)) : null;
   $('mode').hidden=!active;
   $('csv').hidden=!active?.length;
   $('dashTitle').textContent=active?'DNA alignment':records.length?'Single sequence':'Get started';
   const map=$('alignment');
   renderOverview();
+  Learn.render();
   if (!active) {
     map.innerHTML='<p class="small">'+(records.length?
       'Add a second valid sequence to compare. You can explore the current sequence below.':
@@ -211,9 +221,11 @@ function renderDashboard() {
   }
   const loc=mode==='local' && active.length ? `Local region · Reference ${Bio.range(active.startA,active.endA)} · Sample ${Bio.range(active.startB,active.endB)}. Outside bases are excluded from identity.` : '';
   map.innerHTML=`<div class="matrix" id="dnaMap" aria-label="DNA alignment by position" tabindex="0"></div>
-    <div class="row legend"><span>${active.matches} matches · ${active.gaps} gap columns · Score ${active.score}</span>
+    <div class="row legend learnOnly"><span><i class="swatch"></i>Different letter${active.gaps?'<i class="swatch gap"></i>Added or missing letter':''}</span>
+      <span>${changes.length?'Selected letters are underlined':'No changes'}</span></div>
+    <div class="row legend advancedOnly"><span>${active.matches} matches · ${active.gaps} gap columns · Score ${active.score}</span>
     <span><i class="swatch"></i>Substitution <i class="swatch gap"></i>Insertion / deletion</span></div>
-    <p class="small">${loc} ${mode==='global' && changes.length?'Select a highlighted base to inspect its effect.':'Similarity includes gaps.'}</p>`;
+    <p class="small advancedOnly">${loc} ${mode==='global' && changes.length?'Select a highlighted base to inspect its effect.':'Similarity includes gaps.'}</p>`;
   drawMatrix($('dnaMap'),active);
   highlightImpact();
 }
@@ -281,7 +293,7 @@ function impactsPanel() {
 function highlightImpact(locate=false) {
   const map=$('dnaMap');
   if (!map || active!==whole) return;
-  const selected=view==='impact'?selectedImpact:-1;
+  const selected=Learn.active||view==='impact'?selectedImpact:-1;
   let first=null;
   map.querySelectorAll('[data-column]').forEach(cell=>{
     const hit=Number(cell.dataset.column)===selected;
@@ -304,6 +316,14 @@ function focusChange(index,locate=false,fromMap=false) {
   view='impact';
   renderStudy();
   highlightImpact(true);
+  if (Learn.active) {
+    Learn.render();
+    if (fromMap) {
+      $('lesson').focus({preventScroll:true});
+      $('lesson').scrollIntoView({block:'nearest'});
+    }
+    return;
+  }
   if (locate) jump('dashboard');
   else if (fromMap) {
     const pos=$('dashboard').getBoundingClientRect().bottom;
@@ -312,7 +332,7 @@ function focusChange(index,locate=false,fromMap=false) {
 }
 
 function strandsPanel() {
-  return intro('DNA & RNA','Read the coding DNA and RNA from 5′ to 3′. The paired complement runs in the opposite direction. GC content is (G + C) divided by length.')+
+  return intro('DNA & RNA','Read the coding DNA and RNA from 5′ to 3′. RNA uses U in place of T. On the opposite DNA strand, A pairs with T and C pairs with G. The reverse complement reads that strand in its own 5′ to 3′ direction. GC content is (G + C) divided by length.')+
     pair(r=>`<section><h3>${r.label} · ${pct(r.stats.gc)} GC</h3>
       <div>${Array.from(Bio.bases,b=>{
         const n=r.stats.counts[b],f=n/r.dna.length;
@@ -325,7 +345,7 @@ function strandsPanel() {
 }
 
 function proteinPanel() {
-  const description=standard+frame+'. Read from the selected base through the first stop. A start codon is not required for this preview. The stop signal is excluded from protein length.';
+  const description=standard+frame+'. Each group of three RNA letters (a codon) tells the cell which amino acid to add or when to stop. The single letter below each codon stands for its amino acid. This preview reads from your chosen base even without a start signal. Stop adds no amino acid.';
   let html=intro('Protein translation',description);
   html+=pair(r=>{
     const t=r.translated;
@@ -372,7 +392,7 @@ function customComparison() {
   showProteins($('customResult'),...values);
 }
 function orfPanel() {
-  return intro('Open reading frames','Scan all six frames, including nested ATG starts. A complete ORF ends at its first in-frame stop. Positions include the stop. Reverse-strand coordinates run from high to low. These candidates do not prove gene expression.')+
+  return intro('Open reading frames','An open reading frame (ORF) is a possible place to make a protein. We look for ATG followed by a stop in the same groups of three. We check three starting offsets on both strands. Positions include the stop and count backward on the opposite strand. A match alone cannot prove a cell makes this protein.')+
     records.map(r=>{
       const found=r.regions;
       const rows=found.map((o,i)=>row(o.frame,o.from+' → '+o.to,o.stop,o.length,
@@ -390,6 +410,7 @@ function showORF(button) {
   $('orfDialog').showModal();
 }
 function renderStudy() {
+  if (Learn.active) return;
   document.querySelectorAll('#modules button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.module===view)));
   highlightImpact();
   $('study').hidden=view==='tree';
@@ -654,6 +675,7 @@ $('saveReport').onclick=()=>{
 
 function openDialog(id) {
   if(pending) {clearTimeout(pending);pending=null;update();}
+  if(id==='glossary') return Learn.showWords();
   if(id==='sources') $('sourceList').innerHTML=references();
   if(id==='blast') {
     update();
@@ -692,23 +714,42 @@ for(const id of sides) {
     clearTimeout(pending);
     if($('reference').value.length*$('sample').value.length>250000){
       $(id+'Output').replaceChildren();
-      $('csv').hidden=true; $('reportBtn').disabled=true;
+      $('csv').hidden=true; $('reportBtn').disabled=true; $('learnReport').disabled=true;
       pending=setTimeout(update,100);
     } else update();
   };
 }
 $('examples').onchange=e=>loadExample(e.target.value);
 $('clear').onclick=()=>{
+  if (sides.some(id=>$(id).value) || $('family').value || $('fastaText').value || customProteins.some(Boolean)) {
+    undoState={values:sides.map(id=>$(id).value),origins,inputLabels,treeSet,treeView,view,customProteins,
+      family:$('family').value,raw:$('fastaText').value,frame:$('frame').value,mode:$('mode').value};
+    $('undoClear').hidden=false;
+  }
   inputLabels={}; origins={}; treeView='pair';
   customProteins=['','']; $('family').value=''; $('fastaText').value=''; resetTree();
   for (const id of sides) $(id).value='';
   view='impact';update();$('reference').focus();
 };
+$('undoClear').onclick=()=>{
+  if(!undoState) return;
+  const saved=undoState;
+  undoState=null; $('undoClear').hidden=true;
+  sides.forEach((id,i)=>$(id).value=saved.values[i]);
+  origins=saved.origins;inputLabels=saved.inputLabels;customProteins=saved.customProteins;
+  $('family').value=saved.family; $('fastaText').value=saved.raw;
+  if(saved.treeSet) buildTree();
+  treeView=saved.treeView;view=saved.view;
+  $('frame').value=saved.frame;$('mode').value=saved.mode;
+  update();$('reference').focus();
+};
 $('frame').onchange=update;
 $('mode').onchange=renderDashboard;
 $('csv').onclick=exportAlignment;
 $('analyze').onclick=()=>{
-  update();
+  if (pending) update();
+  const invalid=sides.find(id=>$(id+'Error').textContent);
+  if (invalid) { $(invalid).focus();return; }
   if (!records.length) { $('reference').focus();return; }
   $('results').focus({preventScroll:true});
   $('results').scrollIntoView({block:'start'});
@@ -718,10 +759,11 @@ window.addEventListener('resize',()=>{
   clearTimeout(resizeTimer);
   resizeTimer=setTimeout(()=>{
     if(active && $('dnaMap')) {drawMatrix($('dnaMap'),active);highlightImpact();}
-    if(view==='protein'){
+    if(!Learn.active && view==='protein'){
       if ($('proteins')) showProteins($('proteins'),...records.map(r=>r.translated.protein));
       if ($('manual')?.open) customComparison();
     }
   },100);
 });
+Learn.init();
 loadExample('coding');

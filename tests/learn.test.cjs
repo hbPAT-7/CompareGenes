@@ -1,0 +1,108 @@
+// Exercise the guided view without sending inputs anywhere or requiring a browser package.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const vm = require('node:vm');
+
+function classroom() {
+  const read = name => readFileSync(join(__dirname,'..',name),'utf8');
+  const nodes = {};
+  const clicks = [];
+  class Field {
+    value=''; textContent=''; dataset={}; hidden=false; clientWidth=940;
+    set innerHTML(s){ this.html=s; register(s); }
+    get innerHTML(){ return this.html || ''; }
+    setAttribute() {}
+    querySelector(){return new Field();}
+    querySelectorAll(){return [];}
+    replaceChildren(){this.innerHTML='';}
+    focus() {}
+    select() {}
+    scrollIntoView() {}
+    showModal(){this.open=true;}
+  }
+  function register(s) {
+    for(const [,id] of s.matchAll(/\bid="([^"]+)"/g)) nodes[id]=new Field();
+  }
+  register(read('index.html'));
+  const document={
+    body:new Field(), getElementById:id=>nodes[id], querySelectorAll:()=>[],
+    addEventListener:(type,fn)=>{if(type==='click') clicks.push(fn);}
+  };
+  const context=vm.createContext({document,window:{addEventListener(){}},setTimeout,clearTimeout});
+  for(const name of ['biology.js','learn.js','app.js']) vm.runInContext(read(name),context,{filename:name});
+  function click(dataset) {
+    const target={dataset,closest:()=>target};
+    clicks.forEach(fn=>fn({target}));
+  }
+  return {nodes,click,context,lesson:()=>nodes.lesson.innerHTML};
+}
+
+test('three changes teach different consequences, with feedback on each answer',()=>{
+  const {nodes,click,lesson}=classroom();
+  assert.equal(nodes.matchRate.textContent,'87.5% match');
+  assert.match(lesson(),/GCU and GCC/);
+  click({quiz:'Synonymous',answer:'0'});
+  assert.match(nodes.feedback.textContent,/Try again/);
+  click({quiz:'Synonymous',answer:'1'});
+  assert.match(nodes.feedback.textContent,/right!/);
+  click({move:'1'});
+  assert.match(lesson(),/Different amino acid/);
+  click({impact:'2',column:'2'});
+  assert.match(lesson(),/Earlier stop signal/);
+  assert.match(lesson(),/7 amino acids/);
+  assert.match(lesson(),/3 amino acids/);
+  click({move:'-1'});
+  assert.match(lesson(),/Missense/);
+});
+
+test('switching views keeps the inputs and restores the advanced alignment method',()=>{
+  const {nodes,lesson}=classroom();
+  const original=nodes.sample.value;
+  nodes.fullView.onclick();
+  nodes.mode.value='local'; nodes.mode.onchange();
+  nodes.learnView.onclick();
+  assert.equal(nodes.sample.value,original);
+  assert.match(lesson(),/Same amino acid/);
+  nodes.fullView.onclick();
+  assert.match(nodes.metrics.innerHTML,/Local identity/);
+  assert.match(nodes.study.innerHTML,/Mutation Impact Explorer/);
+});
+
+test('invalid input, clear, undo and identical inputs never show stale predictions',()=>{
+  const {nodes,lesson}=classroom();
+  nodes.clear.onclick();
+  assert.match(lesson(),/Load coding changes/);
+  nodes.undoClear.onclick();
+  assert.match(lesson(),/Synonymous/);
+  nodes.sample.value='AATZ';nodes.sample.oninput();
+  assert.match(lesson(),/Check your sequence/);
+  assert.equal(nodes.learnReport.disabled,true);
+  nodes.sample.value=nodes.reference.value; nodes.sample.oninput();
+  assert.match(lesson(),/The letters match/);
+  assert.equal(nodes.matchRate.textContent,'100% match');
+});
+
+test('single mRNA steps through codons to stop and handles a partial codon',()=>{
+  const {context,click,nodes,lesson}=classroom();
+  context.loadExample('rna');
+  assert.match(lesson(),/Methionine/);
+  click({move:'1'}); assert.match(lesson(),/Alanine/);
+  click({move:'1'}); assert.match(lesson(),/>Stop</);
+  nodes.reference.value='AT'; nodes.reference.oninput();
+  assert.match(lesson(),/fewer than three/);
+  context.loadExample('gap');
+  assert.match(lesson(),/1 letter added/);
+  assert.match(lesson(),/frameshift/);
+});
+
+test('glossary supports partial words and empty searches',()=>{
+  const {nodes,click}=classroom();
+  click({word:'codon'});
+  assert.match(nodes.terms.innerHTML,/<dt>Codon/);
+  nodes.termSearch.oninput({target:{value:'xyzzy'}});
+  assert.match(nodes.termCount.textContent,/No match/);
+  nodes.termSearch.oninput({target:{value:''}});
+  assert.match(nodes.terms.innerHTML,/Reading frame/);
+});
