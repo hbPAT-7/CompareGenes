@@ -4,9 +4,20 @@
 
 What happens when three letters change in a coding sequence? GeneCompare lets you follow each difference from DNA to an RNA codon and its translated amino acid. It runs in the browser using plain JavaScript, HTML and CSS.
 
+## Try a two-minute investigation
+
+The site opens in **Learn** with a made-up example. No account or files are needed.
+
+1. Choose **See results**. Each column lines up a letter in the starting sequence (reference) with a letter in the second sequence (sample).
+2. Select the highlighted letters at **6**, **9** and **12**. Follow each group of three from DNA to messenger RNA to the amino acid. Use **Next** to step through the changes. Try the quick check and read the feedback.
+3. At position 12, change the sample’s A back to G. What happens to its predicted protein length? Check the new count and choose **See both proteins** to compare the messages.
+4. Try **mRNA translation** to read one group at a time. Choose **Glossary** to look up an unfamiliar term. **Undo clear** restores the cleared inputs until you start another sequence.
+
+Use **Advanced** to see all the measurements, open a file or change the reading frame. Switching views keeps your inputs. Learn compares the whole sequences and uses the selected reading frame. Returning to Advanced restores the alignment method you were using.
+
 ## Read the dashboard
 
-Choose **Analyze ↓** to see the results together. They update as you edit the sequences or change the reading frame.
+In **Advanced**, choose **See results** to see the results together. They update as you edit the sequences or change the reading frame.
 
 - Compare DNA length, GC content, complete ORF counts and translated protein length side by side. Select a row label to open its analysis. ORFs include all six frames. Protein length uses the chosen frame and excludes the stop.
 - Select **DNA similarity** or **Alignment score** to inspect the alignment. Changing its method updates identity, score and differing columns. **Mutation events** always uses the full global comparison. Each substituted base counts once and a consecutive insertion or deletion counts once. For example, a three-base deletion spans three differing columns and counts as one event.
@@ -14,7 +25,7 @@ Choose **Analyze ↓** to see the results together. They update as you edit the 
 
 ## Try the Mutation Impact Explorer
 
-Choose **Load example → Coding changes** and leave the reading frame at **+1**. The two synthetic sequences match at 21 of 24 positions, or 87.50%. The three changes have different consequences.
+Choose **Coding changes** in the example menu and leave the reading frame at **+1**. The two synthetic sequences match at 21 of 24 positions, or 87.50%. The three changes have different consequences.
 
 | Reference position | DNA codons | Amino acid or signal | Classification |
 | --- | --- | --- | --- |
@@ -65,10 +76,10 @@ Choose **Export report → Download HTML report**. The report includes input seq
 
 Use the live site or [download the repository ZIP](https://github.com/hbPAT-7/CompareGenes/archive/refs/heads/main.zip). Extract the files together and open `index.html`. All local analyses work offline. The two NCBI features need internet access.
 
-The interface is in `index.html`, `styles.css` and `app.js`. The algorithms in `biology.js` have no dependencies. Run the tests from the project root with Node.js 20 or later.
+The interface is in `index.html`, `styles.css` and `app.js`. The walkthrough, glossary and quizzes are in `learn.js`. The algorithms in `biology.js` have no dependencies. Run the tests from the project root with Node.js 20 or later.
 
 ```sh
-node --test tests/analysis.test.cjs
+node --test tests/*.cjs
 ```
 
 The source is on `main`. Merge tested releases into `gh-pages`, which serves the repository root. Check [GitHub Actions](https://github.com/hbPAT-7/CompareGenes/actions) for the Pages deployment.

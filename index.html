@@ -6,77 +6,107 @@
   <meta name="referrer" content="no-referrer">
   <meta name="description" content="Compare DNA and mRNA, explore codon changes and reading frames, and view protein products. A local, educational sequence analysis dashboard.">
   <title>GeneCompare · Sequence analysis dashboard</title>
-  <link rel="stylesheet" href="styles.css?v=4">
-  <script defer src="biology.js?v=4"></script>
-  <script defer src="app.js?v=4"></script>
+  <link rel="stylesheet" href="styles.css?v=5">
+  <script defer src="biology.js?v=5"></script>
+  <script defer src="learn.js?v=5"></script>
+  <script defer src="app.js?v=5"></script>
 </head>
-<body>
+<body data-level="learn">
+<a class="skip" href="#editor">Skip to sequences</a>
 <header>
   <div class="wrap row">
     <div class="brand">
       <svg aria-hidden="true" width="34" height="36" viewBox="0 0 36 36" fill="none" stroke-linecap="round" stroke-width="3.4">
-        <path d="M5 9h12m-9 6h12m-4 6h12m-8 6h11" stroke="#49b58e"/>
-        <path d="M5 3c0 20 26 10 26 30M31 3c0 20-26 10-26 30" stroke="#006b58"/>
+        <g transform="rotate(34 18 18)">
+          <path d="M8 6h20M13 12h10M13 24h10M8 30h20" stroke="#55c8a3" stroke-width="2.7"/>
+          <path d="M6 2c0 18 24 14 24 32M30 2C30 20 6 16 6 34" stroke="#00705c"/>
+        </g>
       </svg>
       <span>Gene<span>Compare</span></span>
     </div>
-    <nav class="tools" aria-label="Sequence tools">
-      <button data-dialog="importer"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>Import FASTA</button>
-      <button data-dialog="fetcher">NCBI lookup</button>
-      <button data-dialog="blast">BLAST ↗</button>
-      <button class="outline" data-dialog="guide">How it works</button>
+    <div class="levels" role="group" aria-label="Choose a view">
+      <button id="learnView" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Learn</button>
+      <button id="fullView" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20h18M6 17V9m6 8V3m6 14v-5"/></svg>Advanced</button>
+    </div>
+    <nav class="tools" aria-label="Help">
+      <button data-dialog="glossary"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4q0-1 2-1h12v18H7q-2 0-2-2V4m0 15q0-2 2-2h12M9 8h6M9 11h4"/></svg>Glossary</button>
+      <button class="outline" data-dialog="guide"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4 3c-1 .4-1 1-1 2m0 2v1"/></svg>Help</button>
     </nav>
   </div>
 </header>
 <main class="wrap">
-  <div class="row heading">
+  <div class="welcome learnOnly">
+    <div>
+      <h1>What can one DNA letter change?</h1>
+      <p>DNA uses four letters called bases. Compare two sequences to see how a single change can affect a protein.</p>
+    </div>
+    <img src="helix.svg" alt="" width="400" height="148">
+  </div>
+  <div class="row heading advancedOnly">
     <h1>Sequence analysis</h1>
-    <div class="tools">
-      <button id="clear">Clear</button>
-      <select id="examples" aria-label="Load example">
-        <option value="">Load example</option>
-        <option value="coding">Coding changes</option>
-        <option value="gap">Single insertion</option>
-        <option value="original">Original DNA pair</option>
-        <option value="rna">mRNA translation</option>
-      </select>
-      <button class="primary" id="analyze">Analyze ↓</button>
-    </div>
+    <nav class="tools" aria-label="Sequence tools">
+      <button class="outline" data-dialog="importer"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>Import FASTA</button>
+      <button class="outline" data-dialog="fetcher">NCBI lookup</button>
+      <button class="outline" data-dialog="blast">BLAST ↗</button>
+    </nav>
   </div>
-  <p class="intro">Enter coding DNA or mRNA (5′ → 3′). Explore one sequence or compare two, up to 2,000 bases each.</p>
   <noscript>Enable JavaScript to analyze sequences.</noscript>
-  <div class="pair" id="inputs">
-    <section class="card field" id="referenceField">
-      <div class="row"><label for="reference">Reference</label><span class="count" id="referenceCount"></span></div>
-      <textarea id="reference" rows="2" placeholder="Paste DNA, mRNA or a FASTA record" spellcheck="false" autocomplete="off" aria-describedby="referenceError"></textarea>
-      <p id="referenceError" role="alert" class="error"></p>
-      <div id="referenceOutput"></div>
-    </section>
-    <section class="card field" id="sampleField">
-      <div class="row"><label for="sample">Sample</label><span class="count" id="sampleCount"></span></div>
-      <textarea id="sample" rows="2" placeholder="Paste a second sequence" spellcheck="false" autocomplete="off" aria-describedby="sampleError"></textarea>
-      <p id="sampleError" role="alert" class="error"></p>
-      <div id="sampleOutput"></div>
-    </section>
-  </div>
-  <div class="row settings">
-    <div class="tools">
-      <label for="frame">Reading frame</label>
-      <select id="frame">
-        <option value="1">+1 · Base 1</option>
-        <option value="2">+2 · Base 2</option>
-        <option value="3">+3 · Base 3</option>
-      </select>
+  <section class="card editor" id="editor" tabindex="-1" aria-label="Enter sequences">
+    <div class="row editorHeading">
+      <h2><span class="step learnOnly">1</span><span class="learnOnly">Start with a sequence</span><span class="advancedOnly">Sequence input</span></h2>
+      <div class="tools">
+        <button id="clear">Clear</button>
+        <button id="undoClear" hidden>Undo clear</button>
+        <label for="examples" class="exampleLabel">Example</label>
+        <select id="examples" aria-label="Load example">
+          <option value="" disabled>Load example</option>
+          <option value="coding">Coding changes</option>
+          <option value="gap">Single insertion</option>
+          <option value="original">Original DNA pair</option>
+          <option value="rna">mRNA translation</option>
+        </select>
+      </div>
     </div>
-    <span class="small" id="context">Both inputs use the same coding frame.</span>
-  </div>
+    <p class="editorHint learnOnly" id="hint">Try the example below or type your own letters. Use A, C, G and T for DNA or swap T for U in RNA.</p>
+    <p class="editorHint advancedOnly">Use coding DNA or mRNA, 5′ to 3′. Paste one FASTA record per box or import a file. Each box holds up to 2,000 bases.</p>
+    <div class="pair" id="inputs">
+      <section class="field" id="referenceField">
+        <div class="row"><label for="reference">Reference <small class="learnOnly">· starting sequence</small></label><span class="count" id="referenceCount"></span></div>
+        <textarea id="reference" rows="2" placeholder="Type or paste a sequence" spellcheck="false" autocapitalize="characters" autocomplete="off" aria-describedby="referenceError"></textarea>
+        <p id="referenceError" role="alert" class="error"></p>
+        <div id="referenceOutput" class="advancedOnly"></div>
+      </section>
+      <section class="field" id="sampleField">
+        <div class="row"><label for="sample">Sample <small class="learnOnly">· compare with this</small></label><span class="count" id="sampleCount"></span></div>
+        <textarea id="sample" rows="2" placeholder="Add a second sequence to compare" spellcheck="false" autocapitalize="characters" autocomplete="off" aria-describedby="sampleError"></textarea>
+        <p id="sampleError" role="alert" class="error"></p>
+        <div id="sampleOutput" class="advancedOnly"></div>
+      </section>
+    </div>
+    <div class="row settings">
+      <div class="tools advancedOnly">
+        <label for="frame">Reading frame</label>
+        <select id="frame">
+          <option value="1">+1 · Base 1</option>
+          <option value="2">+2 · Base 2</option>
+          <option value="3">+3 · Base 3</option>
+        </select>
+        <span class="small" id="context"></span>
+      </div>
+      <div class="tools learnOnly editorTip">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 17c0-3-4-3-4-8a7 7 0 0 1 14 0c0 5-4 5-4 8Zm0 3h6m-5 2h4"/></svg>
+        <span id="tip">You can change any letter. The results update as you type.</span>
+      </div>
+      <button class="primary" id="analyze">See results <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></button>
+    </div>
+  </section>
   <section id="results" tabindex="-1" aria-label="GeneCompare analysis dashboard">
-    <div class="row resultHeading">
+    <div class="row resultHeading advancedOnly">
       <h2>Analysis dashboard</h2>
       <div class="tools"><button data-dialog="sources">Sources</button>
         <button class="outline" id="reportBtn" data-dialog="reportDialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Export report</button></div>
     </div>
-    <section id="overview" class="card" aria-label="Combined results">
+    <section id="overview" class="card advancedOnly" aria-label="Combined results">
       <div id="metrics" aria-live="polite"></div>
       <div class="compareSummary">
         <div id="overviewSummary"></div>
@@ -91,10 +121,11 @@
         </section>
       </div>
     </section>
-    <div class="card dark" id="dashboard">
+    <div class="card dark" id="dashboard" tabindex="-1">
       <div class="row">
-        <h2 id="dashTitle">DNA alignment</h2>
-        <div class="tools">
+        <h2><span class="step learnOnly">2</span><span id="dashTitle">DNA alignment</span></h2>
+        <span class="learnOnly" id="matchRate"></span>
+        <div class="tools advancedOnly">
           <select id="mode" aria-label="DNA alignment method">
             <option value="global">Global · Needleman–Wunsch</option>
             <option value="local">Local · Smith–Waterman</option>
@@ -103,19 +134,31 @@
           <button class="outline" id="csv"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Export CSV</button>
         </div>
       </div>
+      <p class="learnOnly" id="compareHint" aria-live="polite"></p>
       <div id="alignment"></div>
     </div>
-    <nav id="modules" aria-label="Analysis modules">
+    <section class="learnOnly card" id="lesson" tabindex="-1" aria-label="Explore the results"></section>
+    <div class="learnOnly learnLinks row">
+      <div class="tools">
+        <button data-dialog="glossary">Look up a word</button>
+        <button data-dialog="sources">Sources</button>
+      </div>
+      <div class="tools">
+        <button data-open-full="results" class="outline">Full dashboard ↗</button>
+        <button data-dialog="reportDialog" id="learnReport" class="outline">Export report</button>
+      </div>
+    </div>
+    <nav id="modules" class="advancedOnly" aria-label="Analysis modules">
       <button data-module="impact">Mutation impact</button>
       <button data-module="strands">DNA &amp; RNA</button>
       <button data-module="protein">Proteins &amp; codons</button>
       <button data-module="orf">ORF finder</button>
       <button data-module="tree">Phylogeny</button>
     </nav>
-    <section class="card panel" id="study"></section>
-    <section class="card panel" id="phylogeny" hidden>
+    <section class="card panel advancedOnly" id="study"></section>
+    <section class="card panel advancedOnly" id="phylogeny" hidden>
       <div class="row"><h2>Sequence tree</h2><button id="treeExample" class="outline">Load tree example</button></div>
-      <p>Build an exploratory UPGMA tree from 2–12 related, same-orientation FASTA records of up to 1,000 bases each.</p>
+      <p>This tree groups similar sequences on nearby branches. Try the example or add 2–12 related FASTA records in the same direction, up to 1,000 bases each.</p>
       <label for="family">FASTA records</label>
       <textarea id="family" rows="5" spellcheck="false" placeholder=">First&#10;ACGT&#10;>Second&#10;ACGA"></textarea>
       <div class="row">
@@ -127,13 +170,13 @@
       <div id="treeResult"></div>
     </section>
   </section>
-  <footer class="row"><span>Local analysis · Only NCBI lookup and BLAST use external services.</span>
+  <footer class="row"><span>Your sequences stay in this browser unless you choose to share them with BLAST.</span>
     <a href="https://github.com/hbPAT-7/CompareGenes" target="_blank" rel="noopener noreferrer">Source &amp; tests ↗</a>
   </footer>
 </main>
 <dialog id="importer" aria-labelledby="importHeading">
   <div class="row"><h2 id="importHeading">Import FASTA</h2><button data-close>Close</button></div>
-  <p>Choose a file or paste FASTA text. A single record fills the selected field. Two records replace both inputs. Larger sets open in Phylogeny.</p>
+  <p>FASTA gives each sequence a name on a line starting with &gt;. Choose a file or paste that text. A single record fills the selected field. Two records replace both inputs. Larger sets open in Phylogeny.</p>
   <label for="file">Local file</label>
   <input type="file" id="file" accept=".fasta,.fa,.fna,.ffn,.txt,.fas">
   <label for="fastaText">FASTA text</label>
@@ -146,7 +189,7 @@
 </dialog>
 <dialog id="fetcher" aria-labelledby="fetchHeading">
   <div class="row"><h2 id="fetchHeading">NCBI nucleotide lookup</h2><button data-close>Close</button></div>
-  <p>Fetch a section of a public record. Only the accession and range go to NCBI. Check the record’s strand and coding boundaries before interpreting it.</p>
+  <p>Find part of a sequence in the public NCBI database using its ID (accession). Only the accession and range go to NCBI. Check the record’s strand and coding boundaries before interpreting it.</p>
   <form id="ncbiForm">
     <label for="accession">Nucleotide accession</label>
     <input type="text" id="accession" autocomplete="off" placeholder="NM_000518.5" maxlength="32" required>
@@ -162,7 +205,7 @@
 </dialog>
 <dialog id="blast" aria-labelledby="blastHeading">
   <div class="row"><h2 id="blastHeading">Nucleotide BLAST</h2><button data-close>Close</button></div>
-  <p>Send one sequence to NCBI’s BLAST website in a new tab. Review the database and run the search there. Use public or synthetic data only.</p>
+  <p>BLAST looks for similar sequences in a database. Send one sequence to NCBI’s website in a new tab. Review the database and run the search there. Use public or synthetic data only.</p>
   <form id="blastForm" action="https://blast.ncbi.nlm.nih.gov/Blast.cgi" method="post" target="_blank" rel="noopener noreferrer">
     <input type="hidden" name="PROGRAM" value="blastn">
     <input type="hidden" name="PAGE_TYPE" value="BlastSearch">
@@ -177,15 +220,30 @@
   <p class="small">If the query box opens empty, copy the DNA here and paste it into <a href="https://blast.ncbi.nlm.nih.gov/Blast.cgi?PROGRAM=blastn&amp;PAGE_TYPE=BlastSearch" target="_blank" rel="noopener noreferrer">Nucleotide BLAST</a>.</p>
 </dialog>
 <dialog id="guide" aria-labelledby="guideHeading">
-  <div class="row"><h2 id="guideHeading">How it works</h2><button data-close>Close</button></div>
-  <p><b>Start with a sequence.</b> Paste DNA or mRNA in the 5′ → 3′ direction. Spaces and line breaks are ignored. For DNA analysis, U becomes T. In RNA, green highlights mark U.</p>
-  <p><b>Try the coding example.</b> Compare the changes at positions 6, 9 and 12. Open Proteins &amp; codons to see how the third change creates an early stop.</p>
-  <p><b>Alignment.</b> Global compares both sequences end to end. Local finds the highest-scoring region. Position by position skips gaps. A match scores +2, a mismatch −1 and a gap −2. Ties may have other valid alignments.</p>
-  <p><b>Identity</b> is the percentage of aligned columns with matching letters. Differences include each gap column. GC content uses all bases in each input.</p>
-  <p>Choose any highlighted base in the global alignment to see its coding consequence. In the explorer, filter by type and use Prev and Next to step through changes. The dashboard tree defaults to the current pair. Build a separate tree in Phylogeny to preview that dataset instead.</p>
-  <p><b>Mutation events.</b> Each substituted base counts once. A continuous insertion or deletion counts once, regardless of length. Events always use the full global alignment. The selected alignment controls the score, similarity and number of differing columns.</p>
-  <p><b>Coding assumptions.</b> The chosen frame sets the first translated base for both inputs. Read the standard code until the first stop. Choose a coding region yourself. This tool cannot infer biological function, health effects or actual gene expression.</p>
-  <p><a href="https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi#SG1" target="_blank" rel="noopener noreferrer">NCBI standard genetic code ↗</a></p>
+  <div class="row"><h2 id="guideHeading">How to use GeneCompare</h2><button data-close>Close</button></div>
+  <ol class="directions">
+    <li><b>Start in Learn.</b> Choose <b>Coding changes</b> from the example menu. The reference is your starting sequence. The sample is the one you compare it with.</li>
+    <li><b>Choose See results.</b> Each column lines up two DNA letters. Choose a highlighted letter at position 6, 9 or 12 to see what changed.</li>
+    <li><b>Follow the three letters.</b> Read from DNA to messenger RNA (mRNA) to the amino acid. Compare the two rows, then try the quick check.</li>
+    <li><b>Try your own question.</b> What if you change the sample’s last A in the fourth group (position 12) back to G? Look at the protein lengths again.</li>
+  </ol>
+  <p>To explore just one sequence, choose <b>Clear</b> and paste DNA or mRNA into one box. Start at the 5′ end of the coding strand. Leave out numbers. Spaces and line breaks are fine. The limit is 2,000 bases per box.</p>
+  <p><b>Advanced</b> keeps your sequences. Use it to upload FASTA files, choose a reading frame, see every measurement or save a report. Choose <b>Learn</b> to return to the guided comparison.</p>
+  <details><summary>How does the app score a match?</summary>
+    <p>Global alignment compares the full sequences. Local alignment finds the best matching region. Position by position compares letters at the same position without adding gaps. A match scores +2, a mismatch −1 and a gap −2. Different alignments can tie.</p>
+    <p>Similarity is the fraction of columns that match, including gaps in the total. Each substitution counts as one mutation event. A run of inserted or deleted letters counts as one event. The event count always uses the full sequences.</p>
+  </details>
+  <details><summary>What can the results tell me?</summary>
+    <p>The app groups letters starting at the selected base and stops at the first stop codon. This assumes a coding sequence in the right direction and frame. Real cells also control where and when they make proteins. A predicted change alone cannot tell you how a protein works or whether it affects health.</p>
+  </details>
+  <button class="outline" data-dialog="glossary">Open glossary</button>
+</dialog>
+<dialog id="glossary" aria-labelledby="glossaryHeading">
+  <div class="row"><h2 id="glossaryHeading">Biology glossary</h2><button data-close>Close</button></div>
+  <label for="termSearch">Find a word</label>
+  <input type="search" id="termSearch" autocomplete="off" placeholder="Try codon, GC or mutation">
+  <p id="termCount" role="status"></p>
+  <dl id="terms"></dl>
 </dialog>
 <dialog id="sources" aria-labelledby="sourceHeading">
   <div class="row"><h2 id="sourceHeading">Sources &amp; methods</h2><button data-close>Close</button></div>
