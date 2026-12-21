@@ -4,6 +4,14 @@
 
 What happens when three letters change in a coding sequence? GeneCompare lets you follow each difference from DNA to an RNA codon and its translated amino acid. It runs in the browser using plain JavaScript, HTML and CSS.
 
+## Read the dashboard
+
+Choose **Analyze ↓** to see the results together. They update as you edit the sequences or change the reading frame.
+
+- Compare DNA length, GC content, complete ORF counts and translated protein length side by side. Select a row label to open its analysis. ORFs include all six frames. Protein length uses the chosen frame and excludes the stop.
+- Select **DNA similarity** or **Alignment score** to inspect the alignment. Changing its method updates identity, score and differing columns. **Mutation events** always uses the full global comparison. Each substituted base counts once and a consecutive insertion or deletion counts once. For example, a three-base deletion spans three differing columns and counts as one event.
+- The tree starts with the current pair. Choose **Phylogeny → Load tree example** to compare four synthetic sequences. Switch between **Current pair** and **FASTA dataset** above the preview. A two-tip tree shows distance only.
+
 ## Try the Mutation Impact Explorer
 
 Choose **Load example → Coding changes** and leave the reading frame at **+1**. The two synthetic sequences match at 21 of 24 positions, or 87.50%. The three changes have different consequences.
@@ -13,6 +21,8 @@ Choose **Load example → Coding changes** and leave the reading frame at **+1**
 | 6 | GCT → GCC | Alanine → Alanine | Synonymous |
 | 9 | GAA → GAC | Glutamic acid → Aspartic acid | Missense |
 | 12 | TGG → TGA | Tryptophan → Stop | Nonsense |
+
+Choose a highlighted base in the global alignment or a position in the table. The explorer shows both DNA and RNA codons, the changed letters, the amino acids and an interpretation. Filter by mutation type or use **Prev** and **Next**. Choose **Show in global alignment** to return to the selected change. Two substitutions in a single codon count as two events but share one interpretation.
 
 Open **Proteins & codons** to see why the predicted sample product has three amino acids and the reference has seven. The stop signal is shown separately. Then try **Single insertion**. A gap appears after reference base 6. A one-base insertion would shift the downstream reading frame in this coding example.
 
@@ -44,6 +54,12 @@ A match scores +2, a mismatch −1 and each gap column −2. Ties prefer the dia
 - **NCBI lookup** requests a 1-based inclusive range through [NCBI EFetch](https://www.ncbi.nlm.nih.gov/books/NBK25499/). Only the accession, range and request settings go to NCBI. If a browser blocks the request, use the FASTA link in the dialog and paste the record back into the app. Check the strand, feature coordinates and sequence type in the original record.
 - **BLAST** shows a preview of the selected DNA. Only **Send to NCBI BLAST** passes the sequence to [NCBI Nucleotide BLAST](https://blast.ncbi.nlm.nih.gov/Blast.cgi?PAGE_TYPE=BlastSearch&PROGRAM=blastn). Choose a database and run the search there. Results stay at NCBI. Avoid sending private data. If the query does not carry over, use the provided copy button.
 - **Phylogeny** accepts 2–12 related sequences, up to 1,000 bases each, in the same orientation. Pairwise distances are one minus global alignment identity. UPGMA joins the nearest groups using the mean over all cross-group leaf pairs. The distance matrix and Newick file use the input order as a numeric prefix. This simple exploratory method assumes equal rates, has no evolutionary correction or confidence estimates and does not establish ancestry.
+
+## Save and cite an analysis
+
+**Sources** lists the current input sources, the genetic code and alignment references. For a sequence fetched from NCBI, it includes a link to the accession, the requested range and retrieval date. Editing the field clears that attribution.
+
+Choose **Export report → Download HTML report**. The report includes input sequences and labels, summary measurements, the selected alignment, all mutation groups even when filtered, translated proteins, ORFs, the displayed tree and source links. If you chose local or position-by-position alignment, the report also includes the global alignment used for classification. Open the file in a browser to print or save a PDF. Review the sequence data before sharing it.
 
 ## Run and test
 

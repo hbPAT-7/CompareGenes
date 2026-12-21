@@ -78,7 +78,7 @@ const Bio = (() => {
         const effect = outside ? 'Outside the selected coding interval. Check the frame and sequence boundaries.'
           : n%3 ? 'Frameshift if coding. Downstream codon boundaries shift.'
           : 'In-frame length change. The gap spans '+(n/3)+' whole codon length'+(n===3?'':'s')+'.';
-        events.push({where, kind:insertion?'Insertion':'Deletion', change:insertion?'– → '+segment:segment+' → –',
+        events.push({where, columns:Array.from({length:n},(_,k)=>start+k), kind:insertion?'Insertion':'Deletion', change:insertion?'– → '+segment:segment+' → –',
           detail:n+' nt', effect});
         if (insertion) j+=n; else i+=n;
         continue;
@@ -91,14 +91,14 @@ const Bio = (() => {
           groups.set(codonStart,group);
           events.push(group);
         }
-        groups.get(codonStart).edits.push({i,j,from:top[k],to:bottom[k]});
+        groups.get(codonStart).edits.push({i,j,k,from:top[k],to:bottom[k]});
       }
       i++; j++; k++;
     }
     return events.map(event=>{
       if (!event.edits) return event;
       const {start,edits} = event, other=positions[start];
-      const base = {where:edits.map(e=>e.i+1).join(', '),
+      const base = {columns:edits.map(e=>e.k), where:edits.map(e=>e.i+1).join(', '),
         change:edits.map(e=>e.from+' → '+e.to).join(', '), detail:'—'};
       function unresolved(effect) { return {...base,kind:'Unclassified',effect}; }
       if (start<offset || edits.some(e=>e.j<offset)) return unresolved('Before the selected frame.');
@@ -122,7 +122,10 @@ const Bio = (() => {
         kind='Missense'; effect='The amino acid changes. The effect on protein function is unknown.';
         if (start===offset && x==='ATG') effect+=' If this is the start codon, initiation may also change.';
       }
-      return {...base,kind,effect,detail:x+' → '+y,amino:names[oldAA]+' → '+names[newAA]};
+      const codons=[{dna:x,start,aa:oldAA},{dna:y,start:other,aa:newAA}].map(c=>({
+        dna:c.dna, number:(c.start-offset)/3+1, name:names[c.aa], position:c.start+1
+      }));
+      return {...base,kind,effect,codons,detail:x+' → '+y,amino:names[oldAA]+' → '+names[newAA]};
     });
   }
 
@@ -202,22 +205,27 @@ const Bio = (() => {
         const value=Math.max(diag,up,left);
         if (local && value<=0) {row[j]=0; continue;}
         row[j]=value;
-        path[i*w+j]=value===diag ? 1 : value===up ? 2 : 3;
+        const direction=value===diag ? 1 : value===up ? 2 : 3;
+        // Store an extra bit for ties on the actual traceback path.
+        const tied=(diag===value)+(up===value)+(left===value)>1;
+        path[i*w+j]=direction | (tied?4:0);
         if (local && value>high) {high=value; endI=i; endJ=j;}
       }
       [prev,row]=[row,prev];
     }
     let i=local?endI:m, j=local?endJ:n;
     const x=[],y=[];
+    let tied=false;
     while(path[i*w+j]) {
-      const dir=path[i*w+j];
+      const step=path[i*w+j], dir=step & 3;
+      if (step & 4) tied=true;
       x.push(dir===3 ? '-' : a[--i]);
       y.push(dir===2 ? '-' : b[--j]);
     }
-    return summarize(x.reverse().join(''), y.reverse().join(''), i, j, mode);
+    return summarize(x.reverse().join(''), y.reverse().join(''), i, j, mode,tied);
   }
 
-  function summarize(top,bottom,startA,startB,mode) {
+  function summarize(top,bottom,startA,startB,mode,tied=false) {
     const columns=[];
     let i=startA, j=startB, matches=0, gaps=0;
     for (let k=0;k<top.length;k++) {
@@ -228,7 +236,7 @@ const Bio = (() => {
       columns.push({a,b,i:a==='-'?null:++i,j:b==='-'?null:++j,kind});
     }
     const length=top.length,differences=length-matches;
-    return {mode,top,bottom,columns,length,matches,gaps,differences,
+    return {mode,top,bottom,columns,length,matches,gaps,differences,tied,
       identity:length?matches/length:null,score:2*matches-differences-gaps,
       startA:startA+1,endA:i,startB:startB+1,endB:j};
   }
@@ -277,6 +285,34 @@ const Bio = (() => {
     return {root:groups[0], distances, newick:newick(groups[0])};
   }
 
-  return {MAX, fetchURL, tree, align, range, impacts, orfs, fasta, bases, names, code, normalize, complement, reverseComplement, rna, translate, composition};
+  // Count whole-sequence events separately from alignment columns and codon groups.
+  function mutationCounts(global) {
+    if (global.mode!=='global') throw Error('Use an end-to-end alignment for mutation counts.');
+    const counts={substitutions:0, insertions:0, deletions:0};
+    let previous=null;
+    for(const {kind} of global.columns) {
+      if (kind==='Substitution') counts.substitutions++;
+      if (kind!==previous && kind==='Insertion') counts.insertions++;
+      if (kind!==previous && kind==='Deletion') counts.deletions++;
+      previous=kind;
+    }
+    return {...counts, total:counts.substitutions+counts.insertions+counts.deletions};
+  }
+
+  function analyzeSequence(dna,frame) {
+    return {stats:composition(dna),translated:translate(dna,frame),regions:orfs(dna)};
+  }
+
+  // A two-leaf UPGMA tree has one join at half the full alignment distance.
+  function pairTree(global) {
+    if (global.mode!=='global' || global.identity===null) throw Error('A full pair is required.');
+    const d=1-global.identity;
+    return {root:{members:[0,1],height:d/2,
+      left:{members:[0],name:'Reference',height:0},right:{members:[1],name:'Sample',height:0}},
+      distances:[[0,d],[d,0]]};
+  }
+
+
+  return {MAX, analyzeSequence, mutationCounts, pairTree, fetchURL, tree, align, range, impacts, orfs, fasta, bases, names, code, normalize, complement, reverseComplement, rna, translate, composition};
 })();
 if (typeof module !== 'undefined') module.exports = Bio;
