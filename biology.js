@@ -233,6 +233,50 @@ const Bio = (() => {
       startA:startA+1,endA:i,startB:startB+1,endB:j};
   }
 
-  return {MAX, align, range, impacts, orfs, fasta, bases, names, code, normalize, complement, reverseComplement, rna, translate, composition};
+  function fetchURL(accession,start,stop) {
+    const id=accession.trim().toUpperCase();
+    if (!/^[A-Z]{1,6}_?[A-Z]{0,5}[0-9]{3,14}(?:\.[0-9]{1,5})?$/.test(id)) {
+      throw Error('Enter one nucleotide accession, including its version if available.');
+    }
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(stop) || start<1 || stop<start ||
+        stop-start+1>MAX) throw Error('Choose a positive, inclusive range of up to '+MAX+' bases.');
+    const query=new URLSearchParams({db:'nuccore',id,rettype:'fasta',retmode:'text',
+      seq_start:start,seq_stop:stop,tool:'genecompare'});
+    return 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?'+query;
+  }
+
+  // UPGMA. Average over all cross-cluster leaf pairs, not over child nodes.
+  function tree(records) {
+    if (records.length<2 || records.length>12) throw Error('Use 2 to 12 FASTA records.');
+    if (records.some(r=>!r.dna || r.dna.length>1000)) throw Error('Use 1 to 1,000 bases per tree record.');
+    const distances=records.map(()=>records.map(()=>0));
+    for (let i=0;i<records.length;i++) for (let j=i+1;j<records.length;j++) {
+      const a=records[i].dna, b=records[j].dna;
+      // Canonical order resolves traceback ties consistently if records are reordered.
+      distances[i][j]=distances[j][i]=1-(a<=b?align(a,b):align(b,a)).identity;
+    }
+    const groups=records.map((record,i)=>({members:[i], height:0, name:record.name}));
+    while (groups.length>1) {
+      let best=Infinity, x, y;
+      for (let i=0;i<groups.length;i++) for (let j=i+1;j<groups.length;j++) {
+        const a=groups[i].members, b=groups[j].members;
+        let total=0;
+        for (const u of a) for (const v of b) total+=distances[u][v];
+        const distance=total/(a.length*b.length);
+        if(distance<best){best=distance; x=i; y=j;}
+      }
+      const left=groups[x], right=groups[y];
+      groups.splice(y,1);
+      groups[x]={members:left.members.concat(right.members),left,right,height:best/2};
+    }
+    function newick(node,parent) {
+      const label=node.left ? '('+newick(node.left,node)+','+newick(node.right,node)+')'
+        : "'"+(node.members[0]+1)+'_'+node.name.replaceAll("'","''")+"'";
+      return label+(parent?':'+Math.max(0,parent.height-node.height).toFixed(6):';');
+    }
+    return {root:groups[0], distances, newick:newick(groups[0])};
+  }
+
+  return {MAX, fetchURL, tree, align, range, impacts, orfs, fasta, bases, names, code, normalize, complement, reverseComplement, rna, translate, composition};
 })();
 if (typeof module !== 'undefined') module.exports = Bio;

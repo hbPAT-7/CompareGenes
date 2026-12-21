@@ -93,3 +93,22 @@ test('global and local DP match independent full matrices for all short binary p
     assert.equal(r.bottom.replaceAll('-',''),b.slice(r.startB-1,r.endB));
   }
 });
+test('NCBI requests contain only the specific accession and inclusive range',()=>{
+  const url=new URL(B.fetchURL('NM_000518.5',1,100));
+  assert.equal(url.hostname,'eutils.ncbi.nlm.nih.gov');
+  assert.equal(url.searchParams.get('seq_stop'),'100');
+  assert.equal(url.searchParams.get('id'),'NM_000518.5');
+  assert.throws(()=>B.fetchURL('atgc',0,5));
+  assert.throws(()=>B.fetchURL('NM_000518.5',1,2001));
+  assert.throws(()=>B.fetchURL('NC_12345&a=b',1,5));
+});
+test('UPGMA uses leaf-weighted distances and labels duplicate sequences',()=>{
+  const t=B.tree(B.fasta('>A\nAAAA\n>B\nAAAA\n>C\nAAAT\n>D\nTTTT'));
+  assert.equal(t.distances[0][1],0);
+  assert.equal(t.distances[2][0],0.25);
+  assert.equal(t.root.left.left.height,0);
+  assert.equal(t.root.left.height,0.125);
+  assert.equal(t.root.height,(1+1+0.75)/6);
+  assert.ok(t.newick.endsWith(';'));
+  assert.throws(()=>B.tree([]));
+});
