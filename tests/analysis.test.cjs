@@ -31,3 +31,31 @@ test('all standard codons, stop and partial codons, three frames', () => {
   assert.equal(B.translate('CCCCC').remaining,2);
   assert.equal(B.translate('GCTGCT').usage.GCT,2);
 });
+
+const effects=(top,bottom,frame=1)=>B.impacts({top,bottom},frame).map(e=>e.kind);
+test('synonymous, missense, nonsense, multi-base codons and stop behavior',()=>{
+  assert.deepEqual(effects('ATGGCTGAATGGCCAAACGTTTAA','ATGGCCGACTGACCAAACGTTTAA'),['Synonymous','Missense','Nonsense']);
+  assert.deepEqual(effects('TTAGCT','CTGGCC'),['Synonymous','Synonymous']);
+  assert.deepEqual(effects('TAATTA','TAGATA'),['Stop retained','Unclassified']);
+  assert.deepEqual(effects('TGAGCT','TGGGCC'),['Stop lost','Unclassified']);
+  assert.deepEqual(effects('TGCTA','AGCCC',2),['Unclassified','Synonymous','Unclassified']);
+  assert.deepEqual(effects('TT','TA'),['Unclassified']);
+});
+test('grouped indels, shifts and disrupted codons',()=>{
+  assert.deepEqual(effects('ATG-GCT','ATGAGCA'),['Insertion','Unclassified']);
+  assert.deepEqual(effects('ATGGCTGAA','ATG---GAC'),['Deletion','Missense']);
+  assert.deepEqual(effects('A---TG','ACCCTT'),['Insertion','Unclassified']);
+  assert.match(B.impacts({top:'ATG--',bottom:'ATGCC'})[0].effect,/Frameshift/);
+});
+test('nested, reverse, shifted and incomplete ORFs with coordinates',()=>{
+  const plus=B.orfs('ATGATGTAA');
+  assert.deepEqual(plus.map(o=>[o.from,o.to,o.length]),[[1,9,2],[4,9,1]]);
+  assert.equal(B.orfs('ATGAA')[0],undefined);
+  const o=B.orfs('TTAGGCCAT')[0];
+  assert.deepEqual([o.frame,o.from,o.to,o.sequence],['-1',9,1,'ATGGCCTAA']);
+  assert.equal(B.orfs('GATGTAA')[0].frame,'+2');
+});
+test('FASTA accepts wrapped records and rejects malformed entries',()=>{
+  assert.deepEqual(B.fasta('>one\r\nAt\r\ngc\r\n>two\n AUG'),[{name:'one',dna:'ATGC'},{name:'two',dna:'ATG'}]);
+  for(const t of ['>a\n>b\nAC','>x\nAGX','GG','>\nCAT','>a\nAG\n>b\nAG']) assert.throws(()=>B.fasta(t,1));
+});

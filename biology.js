@@ -54,6 +54,131 @@ const Bio = (() => {
     return {codons, usage, protein, stop, remaining:Math.max(0, dna.length - (stop ? stop+2 : i))};
   }
 
-  return {MAX, bases, names, code, normalize, complement, reverseComplement, rna, translate, composition};
+  // Walk an end-to-end alignment. Group substitutions in one reference codon.
+  // Coordinates in this function are zero-based until formatted for the reader.
+  function impacts(alignment, frame = 1) {
+    const {top, bottom} = alignment;
+    const a = top.replaceAll('-', ''), b = bottom.replaceAll('-', '');
+    const left = translate(a, frame), right = translate(b, frame);
+    const offset = frame - 1;
+    const endA = left.stop ? left.stop+2 : a.length;
+    const endB = right.stop ? right.stop+2 : b.length;
+    const positions = [], events = [], groups = new Map();
+    let i = 0, j = 0;
+    for (let k=0; k<top.length;) {
+      if (top[k]==='-' || bottom[k]==='-') {
+        const insertion = top[k]==='-';
+        const gapped = insertion ? top : bottom;
+        const start = k;
+        while (gapped[k]==='-') k++;
+        const n = k-start;
+        const segment = (insertion ? bottom : top).slice(start,k);
+        const where = insertion ? (i ? 'After '+i : 'Before 1') : range(i+1,i+n);
+        const outside = i<offset || j<offset || (left.stop && i>=endA) || (right.stop && j>=endB);
+        const effect = outside ? 'Outside the selected coding interval. Check the frame and sequence boundaries.'
+          : n%3 ? 'Frameshift if coding. Downstream codon boundaries shift.'
+          : 'In-frame length change. The gap spans '+(n/3)+' whole codon length'+(n===3?'':'s')+'.';
+        events.push({where, kind:insertion?'Insertion':'Deletion', change:insertion?'– → '+segment:segment+' → –',
+          detail:n+' nt', effect});
+        if (insertion) j+=n; else i+=n;
+        continue;
+      }
+      positions[i] = j;
+      if (top[k]!==bottom[k]) {
+        const codonStart = i<offset ? -1 : i-(i-offset)%3;
+        if (!groups.has(codonStart)) {
+          const group = {start:codonStart, edits:[]};
+          groups.set(codonStart,group);
+          events.push(group);
+        }
+        groups.get(codonStart).edits.push({i,j,from:top[k],to:bottom[k]});
+      }
+      i++; j++; k++;
+    }
+    return events.map(event=>{
+      if (!event.edits) return event;
+      const {start,edits} = event, other=positions[start];
+      const base = {where:edits.map(e=>e.i+1).join(', '),
+        change:edits.map(e=>e.from+' → '+e.to).join(', '), detail:'—'};
+      function unresolved(effect) { return {...base,kind:'Unclassified',effect}; }
+      if (start<offset || edits.some(e=>e.j<offset)) return unresolved('Before the selected frame.');
+      if (edits.some(e=>e.i>=endA || e.j>=endB)) return unresolved('Beyond the first stop in one or both sequences.');
+      if (start+2>=a.length) return unresolved('Incomplete reference codon.');
+      if (other===undefined || other<offset || (other-offset)%3!==0 ||
+          positions[start+1]!==other+1 || positions[start+2]!==other+2)
+        return unresolved('A gap disrupts this codon or shifts its frame. Check the translated products.');
+      const x=a.slice(start,start+3), y=b.slice(other,other+3);
+      const oldAA=code[x], newAA=code[y];
+      let kind, effect;
+      if (oldAA==='*' && newAA==='*') {
+        kind='Stop retained'; effect='Both codons signal termination.';
+      } else if (oldAA==='*') {
+        kind='Stop lost'; effect='Translation may continue past the reference stop.';
+      } else if (newAA==='*') {
+        kind='Nonsense'; effect='An earlier stop may shorten the protein.';
+      } else if (oldAA===newAA) {
+        kind='Synonymous'; effect='The codon changes but encodes the same amino acid.';
+      } else {
+        kind='Missense'; effect='The amino acid changes. The effect on protein function is unknown.';
+        if (start===offset && x==='ATG') effect+=' If this is the start codon, initiation may also change.';
+      }
+      return {...base,kind,effect,detail:x+' → '+y,amino:names[oldAA]+' → '+names[newAA]};
+    });
+  }
+
+  function range(start,end) { return start===end ? String(start) : start+'–'+end; }
+
+  // Each ATG closes at the first in-frame stop. Include nested starts.
+  function orfs(dna) {
+    const found=[];
+    for (const strand of ['+', '-']) {
+      const seq = strand==='+' ? dna : reverseComplement(dna);
+      for (let f=0; f<3; f++) {
+        const starts=[];
+        for (let i=f; i+2<seq.length; i+=3) {
+          const codon=seq.slice(i,i+3);
+          if (codon==='ATG') starts.push(i);
+          if (code[codon]!=='*') continue;
+          for (const start of starts) {
+            const from=strand==='+' ? start+1 : seq.length-start;
+            const to=strand==='+' ? i+3 : seq.length-i-2;
+            found.push({frame:strand+(f+1),from,to,stop:codon,length:(i-start)/3,
+              sequence:seq.slice(start,i+3)});
+          }
+          starts.length=0;
+        }
+      }
+    }
+    return found.sort((a,b)=>b.length-a.length || a.from-b.from);
+  }
+
+  // Parse the entire FASTA before replacing any input. Headers stay plain text.
+  function fasta(text, maxRecords=12, maxBases=MAX) {
+    const lines = text.trim().split(/\r\n?|\n/);
+    const records=[];
+    for (const raw of lines) {
+      const line=raw.trim();
+      if (!line) continue;
+      if (line.startsWith('>')) {
+        if (records.length>=maxRecords) throw Error('Use at most '+maxRecords+' FASTA records here.');
+        const name=line.slice(1).trim();
+        if (!name) throw Error('Each FASTA header needs a name after >.');
+        records.push({name:name.slice(0,100),sequence:''});
+      } else {
+        if (!records.length) throw Error('Start each FASTA record with > and a name.');
+        records.at(-1).sequence+=line;
+      }
+    }
+    if (!records.length) throw Error('Enter a FASTA record.');
+    return records.map(({name,sequence},index)=>{
+      try {
+        const dna=normalize(sequence,maxBases);
+        if (!dna) throw Error('This record is empty.');
+        return {name,dna};
+      } catch (e) { throw Error('Record '+(index+1)+'. '+e.message); }
+    });
+  }
+
+  return {MAX, range, impacts, orfs, fasta, bases, names, code, normalize, complement, reverseComplement, rna, translate, composition};
 })();
 if (typeof module !== 'undefined') module.exports = Bio;
