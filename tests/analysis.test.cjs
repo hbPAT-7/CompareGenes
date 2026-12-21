@@ -112,3 +112,24 @@ test('UPGMA uses leaf-weighted distances and labels duplicate sequences',()=>{
   assert.ok(t.newick.endsWith(';'));
   assert.throws(()=>B.tree([]));
 });
+test('dashboard counts distinguish mutation events from differing columns and codons',()=>{
+  const del=B.align('ATGAAACCC','ATGCCC');
+  assert.equal(del.differences,3);
+  assert.deepEqual(B.mutationCounts(del),{total:1,substitutions:0,insertions:0,deletions:1});
+  assert.equal(B.mutationCounts(B.align('ATGCCC','ATGAAACCC')).insertions,1);
+  const a=B.align('TTAGCT','CTGGCC');
+  assert.equal(B.mutationCounts(a).total,3);
+  assert.equal(B.impacts(a).length,2);
+  assert.throws(()=>B.mutationCounts(B.align('TT','AA','local')));
+});
+test('dashboard sequence summaries and pair tree share the displayed inputs',()=>{
+  const r=B.analyzeSequence('ATGGCTTAA',1);
+  assert.equal(r.regions.length,1);
+  assert.equal(r.translated.protein.length,2);
+  assert.equal(r.stats.gc,3/9);
+  const pair=B.align('ACGT','AGT');
+  const t=B.pairTree(pair);
+  assert.equal(t.distances[0][1],0.25);
+  assert.equal(t.root.height,0.125);
+  assert.equal(B.pairTree(B.align('G','G')).root.height,0);
+});

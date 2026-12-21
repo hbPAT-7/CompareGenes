@@ -6,9 +6,9 @@
   <meta name="referrer" content="no-referrer">
   <meta name="description" content="Compare DNA and mRNA, explore codon changes and reading frames, and view protein products. A local, educational sequence analysis dashboard.">
   <title>GeneCompare · Sequence analysis dashboard</title>
-  <link rel="stylesheet" href="styles.css?v=3">
-  <script defer src="biology.js?v=3"></script>
-  <script defer src="app.js?v=3"></script>
+  <link rel="stylesheet" href="styles.css?v=4">
+  <script defer src="biology.js?v=4"></script>
+  <script defer src="app.js?v=4"></script>
 </head>
 <body>
 <header>
@@ -71,6 +71,25 @@
     <span class="small" id="context">Both inputs use the same coding frame.</span>
   </div>
   <section id="results" tabindex="-1" aria-label="GeneCompare analysis dashboard">
+    <div class="row resultHeading">
+      <h2>Analysis dashboard</h2>
+      <div class="tools"><button class="outline" id="viewTree" data-module="tree">Phylogeny ↗</button></div>
+    </div>
+    <section id="overview" class="card" aria-label="Combined results">
+      <div id="metrics" aria-live="polite"></div>
+      <div class="compareSummary">
+        <div id="overviewSummary"></div>
+        <section class="treeCard">
+          <div class="row">
+            <h3>Phylogenetic tree</h3>
+            <select id="treeSource" aria-label="Tree preview source" hidden>
+              <option value="pair">Current pair</option><option value="dataset">FASTA dataset</option>
+            </select>
+          </div>
+          <div id="treePreview"></div>
+        </section>
+      </div>
+    </section>
     <div class="card dark" id="dashboard">
       <div class="row">
         <h2 id="dashTitle">DNA alignment</h2>
@@ -83,7 +102,6 @@
           <button class="outline" id="csv"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Export CSV</button>
         </div>
       </div>
-      <div id="metrics" aria-live="polite"></div>
       <div id="alignment"></div>
     </div>
     <nav id="modules" aria-label="Analysis modules">
@@ -163,6 +181,7 @@
   <p><b>Try the coding example.</b> Compare the changes at positions 6, 9 and 12. Open Proteins &amp; codons to see how the third change creates an early stop.</p>
   <p><b>Alignment.</b> Global compares both sequences end to end. Local finds the highest-scoring region. Position by position skips gaps. A match scores +2, a mismatch −1 and a gap −2. Ties may have other valid alignments.</p>
   <p><b>Identity</b> is the percentage of aligned columns with matching letters. Differences include each gap column. GC content uses all bases in each input.</p>
+  <p><b>Mutation events.</b> Each substituted base counts once. A continuous insertion or deletion counts once, regardless of length. Events always use the full global alignment. The selected alignment controls the score, similarity and number of differing columns.</p>
   <p><b>Coding assumptions.</b> The chosen frame sets the first translated base for both inputs. Read the standard code until the first stop. Choose a coding region yourself. This tool cannot infer biological function, health effects or actual gene expression.</p>
   <p><a href="https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi#SG1" target="_blank" rel="noopener noreferrer">NCBI standard genetic code ↗</a></p>
 </dialog>

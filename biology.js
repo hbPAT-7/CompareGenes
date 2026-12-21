@@ -277,6 +277,34 @@ const Bio = (() => {
     return {root:groups[0], distances, newick:newick(groups[0])};
   }
 
-  return {MAX, fetchURL, tree, align, range, impacts, orfs, fasta, bases, names, code, normalize, complement, reverseComplement, rna, translate, composition};
+  // Count whole-sequence events separately from alignment columns and codon groups.
+  function mutationCounts(global) {
+    if (global.mode!=='global') throw Error('Use an end-to-end alignment for mutation counts.');
+    const counts={substitutions:0, insertions:0, deletions:0};
+    let previous=null;
+    for(const {kind} of global.columns) {
+      if (kind==='Substitution') counts.substitutions++;
+      if (kind!==previous && kind==='Insertion') counts.insertions++;
+      if (kind!==previous && kind==='Deletion') counts.deletions++;
+      previous=kind;
+    }
+    return {...counts, total:counts.substitutions+counts.insertions+counts.deletions};
+  }
+
+  function analyzeSequence(dna,frame) {
+    return {stats:composition(dna),translated:translate(dna,frame),regions:orfs(dna)};
+  }
+
+  // A two-leaf UPGMA tree has one join at half the full alignment distance.
+  function pairTree(global) {
+    if (global.mode!=='global' || global.identity===null) throw Error('A full pair is required.');
+    const d=1-global.identity;
+    return {root:{members:[0,1],height:d/2,
+      left:{members:[0],name:'Reference',height:0},right:{members:[1],name:'Sample',height:0}},
+      distances:[[0,d],[d,0]]};
+  }
+
+
+  return {MAX, analyzeSequence, mutationCounts, pairTree, fetchURL, tree, align, range, impacts, orfs, fasta, bases, names, code, normalize, complement, reverseComplement, rna, translate, composition};
 })();
 if (typeof module !== 'undefined') module.exports = Bio;
