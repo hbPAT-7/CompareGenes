@@ -5,6 +5,10 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const vm = require('node:vm');
 
+require('../dist/python.js');
+let Bio;
+test.before(async () => { Bio = await require('../engine.js')(); });
+
 function classroom() {
   const read = name => readFileSync(join(__dirname,'..',name),'utf8');
   const nodes = {};
@@ -31,8 +35,9 @@ function classroom() {
     body:new Field(), getElementById:id=>nodes[id], querySelectorAll:()=>[],
     addEventListener:(type,fn)=>{if(type==='click') clicks.push(fn);}
   };
-  const context=vm.createContext({document,window:{addEventListener(){}},setTimeout,clearTimeout});
-  for(const name of ['biology.js','learn.js','app.js']) vm.runInContext(read(name),context,{filename:name});
+  const context=vm.createContext({Bio,document,window:{addEventListener(){}},setTimeout,clearTimeout});
+  for(const name of ['learn.js','app.js']) vm.runInContext(read(name),context,{filename:name});
+  context.startDashboard();
   function click(dataset) {
     const target={dataset,closest:()=>target};
     clicks.forEach(fn=>fn({target}));
@@ -230,4 +235,31 @@ test('the linked stylesheet includes the base layout, view switch and strand con
   assert.match(css,/\.strandChoice button\[aria-pressed=true\]/);
   assert.doesNotMatch(css,/document\.getElementById|['"]use strict['"]/);
   assert.equal(css.split('{').length,css.split('}').length);
+});
+
+test('clearing the tree editor retires the prior download and report (G03)',()=>{
+  const {nodes,context}=classroom();
+  nodes.fullView.onclick();
+  nodes.clear.onclick();
+  nodes.treeExample.onclick();
+  nodes.undoClear.onclick();
+  assert.match(nodes.family.value,/Birch/);
+  assert.match(context.makeReport(),/Birch/);
+  nodes.family.value='';
+  nodes.family.oninput();
+  assert.equal(nodes.treeResult.innerHTML,'');
+  assert.equal(nodes.reportBtn.disabled,true);
+  assert.doesNotMatch(context.makeReport(),/Birch|UPGMA|Separate FASTA/);
+});
+
+test('long FASTA names remain distinct in both source labels (G08)',()=>{
+  const {nodes,context}=classroom();
+  const prefix='Shared name '.repeat(12);
+  for (const [side, suffix] of [['reference','first'],['sample','second']]) {
+    nodes[side].value='>'+prefix+suffix+'\nACGT';
+    nodes[side].oninput();
+  }
+  const report=context.makeReport();
+  assert.ok(report.includes(prefix+'first'));
+  assert.ok(report.includes(prefix+'second'));
 });

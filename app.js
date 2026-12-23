@@ -811,5 +811,7 @@ window.addEventListener('resize',()=>{
     }
   },100);
 });
-Learn.init();
-loadExample('coding');
+function startDashboard() {
+  Learn.init();
+  loadExample('coding');
+}
