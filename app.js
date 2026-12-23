@@ -646,7 +646,7 @@ function references() {
     <p class="small">Codon labels are calculated locally from the selected reading frame. They are not database annotations.</p>`;
 }
 function overviewTree() {
-  if (treeSet && (treeView==='dataset'||!whole)) return {tree:treeSet.tree, label:'Separate FASTA dataset · '+treeSet.data.length+' records'};
+  if (treeSet && (treeView==='dataset'||!whole)) return {tree:treeSet.tree, records:treeSet.data, label:'Separate FASTA dataset · '+treeSet.data.length+' records'};
   if (whole) return {tree:Bio.pairTree(whole), label:'Current pair · '+pct(1-whole.identity)+' distance'};
   return null;
 }
@@ -664,9 +664,14 @@ function makeReport() {
   const method={global:'Global · Needleman–Wunsch',local:'Local · Smith–Waterman',position:'Position by position'};
   // Learn has no visible tree. Keep the Advanced selection intact for later.
   const dataset=Learn.active ? null : overviewTree();
+  const warnings=sides.map(id=>{
+    const error=$(id+'Error').textContent;
+    return error ? '<p><b>'+title(id)+' excluded.</b> '+esc(error)+'</p>' : '';
+  }).join('');
   const rows=records.map(r=>row(r.label,r.dna.length,pct(r.stats.gc),r.regions.length,r.translated.protein.length,r.translated.stop??'None')).join('');
   let body=`<header>GeneCompare · ${new Date().toISOString().slice(0,10)} UTC</header>
     <h1>Sequence analysis report</h1>
+    ${warnings}
     <p>${strandLabel()} · Frame +${frame} · Standard code · First stop ends translation.</p>
     <p>${strandRule()} Positive ORF frames use coding DNA from 5′ to 3′.</p>
     ${rows?table(['Sequence','Length (nt)','GC','ORFs','Protein (aa)','Stop base'],rows):''}`;
@@ -695,7 +700,13 @@ function makeReport() {
       <h3>Complete ORFs</h3>${r.regions.length?table(['Frame','First base','Last base','Stop','Length (aa)'],
         r.regions.map(o=>row(o.frame,o.from,o.to,o.stop,o.length)).join('')):'<p>None found.</p>'}`;
   }
-  if(dataset) body+=`<h2>Exploratory UPGMA tree</h2><p>${dataset.label}. Distance is one minus full alignment identity. This tree does not establish ancestry.</p>${treeGraphic(dataset.tree)}`;
+  if(dataset) {
+    body+=`<h2>Exploratory UPGMA tree</h2><p>${dataset.label}. Distance is one minus full alignment identity. This tree does not establish ancestry.</p>${treeGraphic(dataset.tree)}`;
+    if (dataset.records?.some(record=>record.name.length>28)) {
+      body+='<h3>Full tree labels</h3><ol>'+dataset.records.map(record=>
+        '<li>'+esc(record.name)+'</li>').join('')+'</ol>';
+    }
+  }
   body+='<h2>Sources &amp; methods</h2>'+references();
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>GeneCompare report</title>

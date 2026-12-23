@@ -263,3 +263,35 @@ test('long FASTA names remain distinct in both source labels (G08)',()=>{
   assert.ok(report.includes(prefix+'first'));
   assert.ok(report.includes(prefix+'second'));
 });
+
+test('reports explain omitted invalid fields without including their input (G04)',()=>{
+  for (const field of ['sample','reference']) {
+    const {nodes,context}=classroom();
+    nodes.fullView.onclick();
+    nodes[field].value='BAD INPUT';
+    nodes[field].oninput();
+    const report=context.makeReport();
+    assert.match(report,field==='sample'?/Sample excluded/:/Reference excluded/);
+    assert.match(report,/Invalid base at position/);
+    assert.doesNotMatch(report,/BAD INPUT|DNA comparison/);
+    nodes[field].value='ATG';
+    nodes[field].oninput();
+    assert.doesNotMatch(context.makeReport(),/excluded\.<\/b>/);
+  }
+});
+
+test('reports distinguish shortened tree names with a numbered key (G07)',()=>{
+  const {nodes,context}=classroom();
+  nodes.fullView.onclick();
+  const stem='A shared prefix '.repeat(8);
+  nodes.family.value='>'+stem+'<alpha>\nACGT\n>'+stem+'<beta>\nAGTT';
+  nodes.buildTree.onclick();
+  const report=context.makeReport();
+  assert.ok(report.includes('<ol><li>'+stem+'&lt;alpha&gt;</li><li>'+stem+'&lt;beta&gt;</li></ol>'));
+  assert.doesNotMatch(report,/<alpha>|<beta>/);
+  nodes.treeSource.value='pair';
+  nodes.treeSource.onchange({target:nodes.treeSource});
+  assert.doesNotMatch(context.makeReport(),/Full tree labels|shared prefix/);
+  nodes.learnView.onclick();
+  assert.doesNotMatch(context.makeReport(),/Full tree labels|shared prefix/);
+});
