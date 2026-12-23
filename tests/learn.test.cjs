@@ -14,6 +14,7 @@ function classroom() {
     set innerHTML(s){ this.html=s; register(s); }
     get innerHTML(){ return this.html || ''; }
     setAttribute() {}
+    addEventListener(type,fn){this['on'+type]=fn;}
     querySelector(){return new Field();}
     querySelectorAll(){return [];}
     replaceChildren(){this.innerHTML='';}
@@ -82,6 +83,48 @@ test('invalid input, clear, undo and identical inputs never show stale predictio
   nodes.sample.value=nodes.reference.value; nodes.sample.oninput();
   assert.match(lesson(),/The letters match/);
   assert.equal(nodes.matchRate.textContent,'100% match');
+});
+
+test('Learn exports omit a hidden FASTA tree without clearing the Advanced selection',()=>{
+  const {nodes,context}=classroom();
+  nodes.fullView.onclick();
+  nodes.treeExample.onclick();
+  assert.match(context.makeReport(),/Birch/);
+  nodes.learnView.onclick();
+  const learn=context.makeReport();
+  assert.doesNotMatch(learn,/Birch|Cedar|Elm|Oak|UPGMA|Separate FASTA/);
+  assert.match(learn,/DNA comparison/);
+  nodes.fullView.onclick();
+  assert.match(context.makeReport(),/Birch/);
+  nodes.learnView.onclick();
+  nodes.sample.value=''; nodes.sample.oninput();
+  assert.doesNotMatch(context.makeReport(),/Birch|UPGMA/);
+});
+
+test('new tree data, manual protein edits and staged FASTA retire Undo clear',async()=>{
+  const edits = [
+    ({nodes})=>{nodes.family.value='>draft';nodes.family.oninput();},
+    ({nodes})=>nodes.treeExample.onclick(),
+    ({nodes})=>{nodes.fastaText.value='>draft';nodes.fastaText.oninput();},
+    ({nodes,context})=>context.loadFile({files:[{size:10,text:async()=>'>new\nAAA'}]},'fastaText','importError'),
+    ...[0,1].map(i=>({context,nodes})=>{
+      context.selectPanel('protein');
+      const input=nodes['custom'+i];
+      input.value='AAA';input.oninput({target:input});
+    })
+  ];
+  for (const edit of edits) {
+    const page=classroom();
+    const {nodes,context}=page;
+    nodes.fullView.onclick();
+    nodes.clear.onclick();
+    assert.equal(nodes.undoClear.hidden,false);
+    await edit(page);
+    assert.equal(nodes.undoClear.hidden,true);
+    nodes.undoClear.onclick();
+    assert.equal(nodes.reference.value,'');
+    assert.equal(vm.runInContext('undoState',context),null);
+  }
 });
 
 test('single mRNA steps through codons to stop and handles a partial codon',()=>{

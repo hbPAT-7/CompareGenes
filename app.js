@@ -96,6 +96,12 @@ function readInput(id) {
   return dna ? {id,label,dna,name,isRNA,...Bio.analyzeSequence(dna,frame,strand)} : null;
 }
 
+// A clear can be undone only until the user starts work in any of the restored fields.
+function discardUndo() {
+  undoState=null;
+  $('undoClear').hidden=true;
+}
+
 function update({keepPosition=false}={}) {
   clearTimeout(pending);pending=null;
   const previous=keepPosition?changes[selectedImpact]?.columns[0]:undefined;
@@ -103,10 +109,7 @@ function update({keepPosition=false}={}) {
   $('codingChoice').setAttribute('aria-pressed',String(strand==='coding'));
   $('templateChoice').setAttribute('aria-pressed',String(strand==='template'));
   $('strandRule').textContent=strandRule()+(strand==='coding'?' You can also enter mRNA here.':' Use A, C, G and T in both boxes.');
-  if (undoState && sides.some(id=>$(id).value)) {
-    undoState=null;
-    $('undoClear').hidden=true;
-  }
+  if (undoState && sides.some(id=>$(id).value)) discardUndo();
   const exampleName=origins.reference?.example;
   $('examples').value=exampleName && exampleName===origins.sample?.example ?
     Object.keys(examples).find(key=>examples[key].every((seq,i)=>seq===$(sides[i]).value))||'' : '';
@@ -457,7 +460,11 @@ function renderStudy() {
   if (view==='protein') {
     if ($('proteins')) showProteins($('proteins'),...records.map(r=>r.translated.protein));
     $('manual').addEventListener('toggle',()=>{ if ($('manual').open) customComparison(); });
-    for(const i of [0,1]) $('custom'+i).oninput=e=>{customProteins[i]=e.target.value;customComparison();};
+    for(const i of [0,1]) $('custom'+i).oninput=e=>{
+      discardUndo();
+      customProteins[i]=e.target.value;
+      customComparison();
+    };
   }
 }
 function selectPanel(key) {
@@ -493,6 +500,8 @@ function resetTree() {
   $('treeResult').replaceChildren();$('treeError').textContent='';
 }
 function buildTree() {
+  // Examples and imports set the editor programmatically, without an input event.
+  if ($('family').value) discardUndo();
   resetTree();
   try {
     const data=Bio.fasta($('family').value,12,1000);
@@ -508,7 +517,8 @@ function buildTree() {
     $('saveTree').onclick=()=>download(t.newick+'\n','genecompare.nwk','text/plain');
   } catch(e) { $('treeError').textContent=e.message; }
 }
-$('family').oninput=resetTree;
+$('family').oninput=()=>{discardUndo(); resetTree();};
+$('fastaText').oninput=discardUndo;
 $('buildTree').onclick=buildTree;
 $('treeExample').onclick=()=>{
   $('family').value='>Birch\nATGGCTGAACTGTAA\n>Cedar\nATGGCCGAACTGTAA\n>Elm\nATGTTTGCCATGTAA\n>Oak\nATGTTTGCAATGTAA';
@@ -528,6 +538,7 @@ async function loadFile(input,destination,error) {
   try {
     if (file.size>1000000) throw Error('Choose a text FASTA file smaller than 1 MB.');
     const value=await file.text();
+    discardUndo();
     $(destination).value=value;
     $(error).textContent='';
     if (destination==='family') buildTree();
@@ -651,7 +662,8 @@ function reportAlignment(aln) {
 }
 function makeReport() {
   const method={global:'Global · Needleman–Wunsch',local:'Local · Smith–Waterman',position:'Position by position'};
-  const dataset=overviewTree();
+  // Learn has no visible tree. Keep the Advanced selection intact for later.
+  const dataset=Learn.active ? null : overviewTree();
   const rows=records.map(r=>row(r.label,r.dna.length,pct(r.stats.gc),r.regions.length,r.translated.protein.length,r.translated.stop??'None')).join('');
   let body=`<header>GeneCompare · ${new Date().toISOString().slice(0,10)} UTC</header>
     <h1>Sequence analysis report</h1>
@@ -768,7 +780,7 @@ $('clear').onclick=()=>{
 $('undoClear').onclick=()=>{
   if(!undoState) return;
   const saved=undoState;
-  undoState=null; $('undoClear').hidden=true;
+  discardUndo();
   sides.forEach((id,i)=>$(id).value=saved.values[i]);
   origins=saved.origins;inputLabels=saved.inputLabels;customProteins=saved.customProteins;
   $('family').value=saved.family; $('fastaText').value=saved.raw;
