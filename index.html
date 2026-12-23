@@ -7,13 +7,16 @@
   <meta name="description" content="Compare DNA and mRNA, explore codon changes and reading frames, and view protein products. A local, educational sequence analysis dashboard.">
   <title>GeneCompare · Sequence analysis dashboard</title>
   <link rel="stylesheet" href="styles.css?v=8">
-  <script defer src="biology.js?v=7"></script>
+  <script defer src="dist/python.js?v=1"></script>
+  <script defer src="engine.js?v=1"></script>
   <script defer src="learn.js?v=7"></script>
-  <script defer src="app.js?v=8"></script>
+  <script defer src="app.js?v=9"></script>
+  <script defer src="startup.js?v=1"></script>
 </head>
 <body data-level="learn">
 <a class="skip" href="#editor">Skip to sequences</a>
-<header>
+<noscript>Enable JavaScript to start Python and analyze sequences.</noscript>
+<header inert>
   <div class="wrap row">
     <div class="brand">
       <svg aria-hidden="true" width="34" height="36" viewBox="0 0 36 36" fill="none" stroke-linecap="round" stroke-width="3.4">
@@ -34,7 +37,8 @@
     </nav>
   </div>
 </header>
-<main class="wrap">
+<div class="wrap" id="engineStatus" role="status">Starting Python on this device…</div>
+<main class="wrap" inert>
   <div class="welcome learnOnly">
     <div>
       <h1>What can one DNA letter change?</h1>
@@ -50,7 +54,6 @@
       <button class="outline" data-dialog="blast">BLAST ↗</button>
     </nav>
   </div>
-  <noscript>Enable JavaScript to analyze sequences.</noscript>
   <section class="card editor" id="editor" tabindex="-1" aria-label="Enter sequences">
     <div class="row editorHeading">
       <h2><span class="step learnOnly">1</span><span class="learnOnly">Start with a sequence</span><span class="advancedOnly">Sequence input</span></h2>
@@ -176,7 +179,7 @@
       <div id="treeResult"></div>
     </section>
   </section>
-  <footer class="row"><span>Your sequences stay in this browser unless you choose to share them with BLAST.</span>
+  <footer class="row"><span>Python analyzes sequences in your browser. They stay here unless you send them to BLAST.</span>
     <a href="https://github.com/hbPAT-7/CompareGenes" target="_blank" rel="noopener noreferrer">Source &amp; tests ↗</a>
   </footer>
 </main>

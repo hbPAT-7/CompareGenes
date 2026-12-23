@@ -1,6 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const B = require('../biology.js');
+require('../dist/python.js');
+let B;
+test.before(async () => { B = await require('../engine.js')(); });
+
+test('the dashboard executes the Python engine', () => assert.equal(B.runtime, 'micropython'));
 
 test('strand orientation, transcription and composition', () => {
   assert.equal(B.complement('ATGC'), 'TACG');

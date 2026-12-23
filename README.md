@@ -2,7 +2,7 @@
 
 **[Open the analysis dashboard](https://hbpat-7.github.io/CompareGenes/)**
 
-What happens when three letters change in a coding sequence? GeneCompare lets you follow each difference from DNA to an RNA codon and its translated amino acid. It runs in the browser using plain JavaScript, HTML and CSS.
+What happens when three letters change in a coding sequence? GeneCompare lets you follow each difference from DNA to an RNA codon and its translated amino acid. The analysis is written in **Python** and runs on your device using MicroPython and WebAssembly. Learn and Advanced use the same engine. No server receives your sequences for local comparisons.
 
 ## Try a two-minute investigation
 
@@ -87,14 +87,40 @@ A match scores +2, a mismatch −1 and each gap column −2. Ties prefer the dia
 
 Choose **Export report → Download HTML report**. The report includes input sequences and labels, summary measurements, the selected alignment, all mutation groups even when filtered, translated proteins, ORFs, the displayed tree and source links. If you chose local or position-by-position alignment, the report also includes the global alignment used for classification. Open the file in a browser to print or save a PDF. Review the sequence data before sharing it.
 
-## Run and test
+## Run the dashboard
 
-Use the live site or [download the repository ZIP](https://github.com/hbPAT-7/CompareGenes/archive/refs/heads/main.zip). Extract the files together and open `index.html`. All local analyses work offline. The two NCBI features need internet access.
+Use the [live dashboard](https://hbpat-7.github.io/CompareGenes/) or [download the offline site](https://github.com/hbPAT-7/CompareGenes/archive/refs/heads/gh-pages.zip). Extract the ZIP and open `index.html` in a modern browser with WebAssembly enabled. Keep the `dist` folder with it. The interpreter is included. Only NCBI lookup and BLAST require internet access.
 
-The interface is in `index.html`, `styles.css` and `app.js`. The walkthrough, glossary and quizzes are in `learn.js`. The algorithms in `biology.js` have no dependencies. Run the tests from the project root with Node.js 20 or later.
+## Use Python directly
 
-```sh
-node --test tests/*.cjs
+The source branch (`main`) also works with standard Python 3. No packages are needed for the analysis or Python tests. From the repository root, try the same example as the website.
+
+```python
+from biology import align, impacts
+
+pair = align("ATGGCTGAATGGCCAAACGTTTAA", "ATGGCCGACTGACCAAACGTTTAA")
+print(f'{pair["identity"]:.2%} identity')
+for event in impacts(pair):
+    print(event["where"], event["kind"])
 ```
 
-The source is on `main`. Merge tested releases into `gh-pages`, which serves the repository root. Check [GitHub Actions](https://github.com/hbPAT-7/CompareGenes/actions) for the Pages deployment.
+Expect 87.50% identity and changes at positions 6, 9 and 12. Run `python -m unittest discover -s tests` to test Python by itself.
+
+## Build and test the site
+
+Use Python 3.11 or 3.12 and Node.js 20 or later. In a virtual environment, run these commands from the source branch.
+
+```sh
+python -m pip install -r requirements-build.txt
+npm ci
+npm test
+```
+
+This builds `dist/python.js`, runs the Python suite, then runs the analysis and interface tests using the WebAssembly interpreter. Open `index.html` after the build. To rebuild without testing, run `python build.py`.
+
+- [biology.py](biology.py) handles input checks, FASTA records, translation, reading frames, alignment summaries, coding changes and trees.
+- [alignment.py](alignment.py) implements alignment scoring and traceback. The web build compiles this loop from Python to JavaScript with PScript to keep long comparisons responsive. The Python module runs the same function directly.
+- [bridge.py](bridge.py) exposes the analysis to the browser. [engine.js](engine.js) starts MicroPython and passes input as data. The HTML, CSS and JavaScript handle the interface, lessons, file downloads and optional NCBI links.
+- [build.py](build.py) packages the pinned interpreter, Python sources and compiled alignment function. See [third-party notices](THIRD_PARTY.txt).
+
+For a release, merge the tested source into `gh-pages` and include the freshly built `dist/python.js` in the same release commit. Keep `.nojekyll` on that branch. Check [GitHub Actions](https://github.com/hbPAT-7/CompareGenes/actions) for the Pages deployment.

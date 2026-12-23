@@ -1,0 +1,11 @@
+{
+  "name": "comparegenes",
+  "private": true,
+  "scripts": {
+    "build": "python build.py",
+    "test": "python build.py && python -m unittest discover -s tests && node --test tests/*.cjs"
+  },
+  "devDependencies": {
+    "@micropython/micropython-webassembly-pyscript": "1.29.0-6"
+  }
+}
