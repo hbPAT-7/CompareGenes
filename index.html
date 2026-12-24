@@ -10,7 +10,7 @@
   <script defer src="dist/python.js?v=1"></script>
   <script defer src="engine.js?v=1"></script>
   <script defer src="learn.js?v=7"></script>
-  <script defer src="app.js?v=9"></script>
+  <script defer src="app.js?v=10"></script>
   <script defer src="startup.js?v=1"></script>
 </head>
 <body data-level="learn">
@@ -169,7 +169,7 @@
       <div class="row"><h2>Sequence tree</h2><button id="treeExample" class="outline">Load tree example</button></div>
       <p>This tree groups similar sequences on nearby branches. Try the example or add 2–12 related FASTA records in the same direction, up to 1,000 bases each.</p>
       <label for="family">FASTA records</label>
-      <textarea id="family" rows="5" spellcheck="false" placeholder=">First&#10;ACGT&#10;>Second&#10;ACGA"></textarea>
+      <textarea id="family" aria-describedby="treeError" rows="5" spellcheck="false" placeholder=">First&#10;ACGT&#10;>Second&#10;ACGA"></textarea>
       <div class="row">
         <div class="tools"><button id="usePair" class="outline">Use current pair</button><button id="treeFileButton" class="outline">Upload FASTA</button></div>
         <button class="primary" id="buildTree">Build tree</button>
@@ -190,7 +190,7 @@
   <label for="file">Local file</label>
   <input type="file" id="file" accept=".fasta,.fa,.fna,.ffn,.txt,.fas">
   <label for="fastaText">FASTA text</label>
-  <textarea id="fastaText" rows="5" placeholder=">Example&#10;ATGGCTTAA" spellcheck="false"></textarea>
+  <textarea id="fastaText" aria-describedby="importError" rows="5" placeholder=">Example&#10;ATGGCTTAA" spellcheck="false"></textarea>
   <label for="importTarget">Destination</label>
   <select id="importTarget"><option value="reference">Reference first</option><option value="sample">Sample first</option><option value="tree">Phylogeny only</option></select>
   <p class="small">Use A, C, G and T or U. Up to 12 records and 1 MB. Ambiguous bases are flagged.</p>
