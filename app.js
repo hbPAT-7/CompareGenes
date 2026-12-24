@@ -495,9 +495,22 @@ function treeGraphic(tree,mini=false) {
   draw(tree.root,0);
   return `<svg role="img" aria-label="UPGMA tree of input records" viewBox="0 0 ${width} ${height}"><g stroke="#397f75" stroke-width="2" fill="none">${lines}</g>${labels}</svg>`;
 }
+// A failed read leaves the previous text available for editing, never for
+// automatic reuse. Track the two editors independently so one cannot unlock the other.
+const uploadTargets={
+  fastaText:{action:'importConfirm',error:'importError'},
+  family:{action:'buildTree',error:'treeError'}
+};
+function setUploadStatus(id,message='') {
+  const target=uploadTargets[id];
+  target.read=null;
+  $(target.action).disabled=Boolean(message);
+  $(target.error).textContent=message;
+}
 function resetTree() {
   treeSet=null; treeView='pair'; renderPreview();
-  $('treeResult').replaceChildren();$('treeError').textContent='';
+  $('treeResult').replaceChildren();
+  setUploadStatus('family');
 }
 function buildTree() {
   // Examples and imports set the editor programmatically, without an input event.
@@ -518,8 +531,8 @@ function buildTree() {
   } catch(e) { $('treeError').textContent=e.message; }
 }
 $('family').oninput=()=>{discardUndo(); resetTree();};
-$('fastaText').oninput=discardUndo;
-$('buildTree').onclick=buildTree;
+$('fastaText').oninput=()=>{discardUndo(); setUploadStatus('fastaText');};
+$('buildTree').onclick=()=>{if (!$('buildTree').disabled) buildTree();};
 $('treeExample').onclick=()=>{
   $('family').value='>Birch\nATGGCTGAACTGTAA\n>Cedar\nATGGCCGAACTGTAA\n>Elm\nATGTTTGCCATGTAA\n>Oak\nATGTTTGCAATGTAA';
   buildTree();
@@ -531,23 +544,42 @@ $('usePair').onclick=()=>{
 };
 
 // FASTA files never leave the browser.
-async function loadFile(input,destination,error) {
+async function loadFile(input,id) {
   const file=input.files[0];
-  if (!file) return;
+  if (!file) return; // Cancelling the picker leaves the editor alone.
   input.value='';
+  if (id==='family') resetTree();
+  const retry=$(id).value
+    ? 'The previous text is still here. Edit it or choose another file.'
+    : 'Choose another file or paste FASTA text.';
+  if (file.size>1000000) {
+    setUploadStatus(id,'File exceeds the 1 MB limit. '+retry);
+    return;
+  }
+
+  setUploadStatus(id,'Reading file…');
+  const target=uploadTargets[id];
+  const read=Symbol();
+  target.read=read;
+  let value;
   try {
-    if (file.size>1000000) throw Error('Choose a text FASTA file smaller than 1 MB.');
-    const value=await file.text();
-    discardUndo();
-    $(destination).value=value;
-    $(error).textContent='';
-    if (destination==='family') buildTree();
-  } catch(e) { $(error).textContent=e.message; }
+    value=await file.text();
+  } catch {
+    if (target.read===read) setUploadStatus(id,'Could not read this file. '+retry);
+    return;
+  }
+  // An edit, Clear, or a newer file selection supersedes the pending read.
+  if (target.read!==read) return;
+  discardUndo();
+  $(id).value=value;
+  setUploadStatus(id);
+  if (id==='family') buildTree();
 }
-$('file').onchange=e=>loadFile(e.target,'fastaText','importError');
+$('file').onchange=e=>loadFile(e.target,'fastaText');
 $('treeFileButton').onclick=()=>$('treeFile').click();
-$('treeFile').onchange=e=>loadFile(e.target,'family','treeError');
+$('treeFile').onchange=e=>loadFile(e.target,'family');
 $('importConfirm').onclick=()=>{
+  if ($('importConfirm').disabled) return;
   try {
     const raw=$('fastaText').value;
     const data=Bio.fasta(raw,12,Bio.MAX,true);
@@ -780,11 +812,13 @@ $('examples').onchange=e=>loadExample(e.target.value);
 $('clear').onclick=()=>{
   if (sides.some(id=>$(id).value) || $('family').value || $('fastaText').value || customProteins.some(Boolean)) {
     undoState={values:sides.map(id=>$(id).value),origins,inputLabels,treeSet,treeView,view,customProteins,strand,
+      blocked:Object.keys(uploadTargets).filter(id=>$(id).value && $(uploadTargets[id].action).disabled),
       family:$('family').value,raw:$('fastaText').value,frame:$('frame').value,mode:$('mode').value};
     $('undoClear').hidden=false;
   }
   inputLabels={}; origins={}; treeView='pair';
   customProteins=['','']; $('family').value=''; $('fastaText').value=''; resetTree();
+  if ($('importConfirm').disabled) setUploadStatus('fastaText');
   for (const id of sides) $(id).value='';
   view='impact';update();$('reference').focus();
 };
@@ -796,6 +830,7 @@ $('undoClear').onclick=()=>{
   origins=saved.origins;inputLabels=saved.inputLabels;customProteins=saved.customProteins;
   $('family').value=saved.family; $('fastaText').value=saved.raw;
   if(saved.treeSet) buildTree();
+  for (const id of saved.blocked) setUploadStatus(id,'Draft restored. Edit the text or choose another file.');
   treeView=saved.treeView;view=saved.view;strand=saved.strand;
   $('frame').value=saved.frame;$('mode').value=saved.mode;
   update();$('reference').focus();

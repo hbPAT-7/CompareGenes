@@ -26,6 +26,7 @@ function classroom() {
     select() {}
     scrollIntoView() {}
     showModal(){this.open=true;}
+    close(){this.open=false;}
   }
   function register(s) {
     for(const [,id] of s.matchAll(/\bid="([^"]+)"/g)) nodes[id]=new Field();
@@ -111,7 +112,7 @@ test('new tree data, manual protein edits and staged FASTA retire Undo clear',as
     ({nodes})=>{nodes.family.value='>draft';nodes.family.oninput();},
     ({nodes})=>nodes.treeExample.onclick(),
     ({nodes})=>{nodes.fastaText.value='>draft';nodes.fastaText.oninput();},
-    ({nodes,context})=>context.loadFile({files:[{size:10,text:async()=>'>new\nAAA'}]},'fastaText','importError'),
+    ({nodes,context})=>context.loadFile({files:[{size:10,text:async()=>'>new\nAAA'}]},'fastaText'),
     ...[0,1].map(i=>({context,nodes})=>{
       context.selectPanel('protein');
       const input=nodes['custom'+i];
@@ -294,4 +295,149 @@ test('reports distinguish shortened tree names with a numbered key (G07)',()=>{
   assert.doesNotMatch(context.makeReport(),/Full tree labels|shared prefix/);
   nodes.learnView.onclick();
   assert.doesNotMatch(context.makeReport(),/Full tree labels|shared prefix/);
+});
+
+function upload(nodes, id, file) {
+  const target=nodes[id];
+  target.files=file ? [file] : [];
+  return target.onchange({target});
+}
+const oversized={size:1000001, text:()=>assert.fail('Oversized files must not be read')};
+const unreadable={size:10, text:async()=>{throw Error('read failed');}};
+const validFile=text=>({size:text.length,text:async()=>text});
+
+test('a rejected upload cannot import an older draft, even after reopening (G05)',async()=>{
+  for(const file of [oversized,unreadable]) {
+    const {nodes,context}=classroom();
+    nodes.fullView.onclick();
+    const original=nodes.reference.value;
+    context.openDialog('importer');
+    nodes.fastaText.value='>old\nAAA';
+    nodes.fastaText.oninput();
+    await upload(nodes,'file',file);
+    assert.equal(nodes.fastaText.value,'>old\nAAA');
+    assert.equal(nodes.importConfirm.disabled,true);
+    assert.match(nodes.importError.textContent,/edit/i);
+    nodes.importer.close();
+    context.openDialog('importer');
+    nodes.importConfirm.onclick();
+    assert.equal(nodes.reference.value,original);
+    assert.equal(nodes.importer.open,true);
+    nodes.fastaText.value='>new\nGCT';
+    nodes.fastaText.oninput();
+    assert.equal(nodes.importConfirm.disabled,false);
+    assert.equal(nodes.importError.textContent,'');
+    nodes.importConfirm.onclick();
+    assert.equal(nodes.reference.value,'GCT');
+  }
+});
+
+test('newer file choices win, including rejection and a retry at exactly 1 MB (G05)',async()=>{
+  const {nodes}=classroom();
+  let finish;
+  const slow=upload(nodes,'file',{size:10,text:()=>new Promise(resolve=>{finish=resolve;})});
+  assert.equal(nodes.importConfirm.disabled,true);
+  await upload(nodes,'file',oversized);
+  finish('>late\nAAA');
+  await slow;
+  assert.match(nodes.importError.textContent,/1 MB/);
+  assert.equal(nodes.importConfirm.disabled,true);
+  const data='>fresh\nACG'.padEnd(1000000,' ');
+  await upload(nodes,'file',validFile(data));
+  assert.equal(nodes.fastaText.value,data);
+  assert.equal(nodes.importConfirm.disabled,false);
+  assert.equal(nodes.importError.textContent,'');
+  nodes.importConfirm.onclick();
+  assert.equal(nodes.reference.value,'ACG');
+});
+
+test('a failed tree upload removes the old download, preview and report data (G06)',async()=>{
+  for(const file of [oversized,unreadable,validFile('invalid FASTA')]) {
+    const {nodes,context}=classroom();
+    nodes.fullView.onclick();
+    nodes.treeExample.onclick();
+    assert.match(context.makeReport(),/Birch/);
+    await upload(nodes,'treeFile',file);
+    assert.ok(nodes.treeError.textContent);
+    assert.equal(nodes.treeResult.innerHTML,'');
+    assert.equal(nodes.treeSource.hidden,true);
+    assert.doesNotMatch(nodes.treePreview.innerHTML,/Birch|Separate FASTA/);
+    const report=context.makeReport();
+    assert.doesNotMatch(report,/Birch|Separate FASTA/);
+    assert.match(report,/Current pair/);
+    assert.equal(nodes.reportBtn.disabled,false);
+    await upload(nodes,'treeFile',validFile('>NewOne\nACG\n>NewTwo\nACC'));
+    assert.equal(nodes.treeError.textContent,'');
+    assert.match(nodes.treeResult.innerHTML,/Download Newick/);
+    assert.match(context.makeReport(),/NewOne/);
+  }
+});
+
+test('an upload with no current pair retires the old tree while reading and after failure (G06)',async()=>{
+  const {nodes,context}=classroom();
+  nodes.fullView.onclick();
+  nodes.clear.onclick();
+  nodes.treeExample.onclick();
+  await upload(nodes,'treeFile',null);
+  assert.match(context.makeReport(),/Birch/);
+  let reject;
+  const slow=upload(nodes,'treeFile',{size:10,text:()=>new Promise((_,fail)=>{reject=fail;})});
+  assert.equal(nodes.reportBtn.disabled,true);
+  assert.equal(nodes.buildTree.disabled,true);
+  assert.equal(nodes.treeResult.innerHTML,'');
+  reject(Error('unreadable'));
+  await slow;
+  nodes.buildTree.onclick();
+  assert.doesNotMatch(context.makeReport(),/Birch|Separate FASTA/);
+  assert.match(nodes.family.value,/Birch/);
+  nodes.family.value='>NewA\nACG\n>NewB\nACT';
+  nodes.family.oninput();
+  assert.equal(nodes.buildTree.disabled,false);
+  nodes.buildTree.onclick();
+  assert.match(context.makeReport(),/NewA/);
+});
+
+test('Clear cancels a pending read and Undo restores blocked drafts safely (G05, G06)',async()=>{
+  const {nodes,context}=classroom();
+  nodes.fullView.onclick();
+  nodes.fastaText.value='>old\nGCG';
+  nodes.fastaText.oninput();
+  nodes.treeExample.onclick();
+  let finish;
+  const pending=upload(nodes,'file',{size:10,text:()=>new Promise(resolve=>{finish=resolve;})});
+  await upload(nodes,'treeFile',oversized);
+  nodes.clear.onclick();
+  finish('>late\nGGG');
+  await pending;
+  assert.equal(nodes.fastaText.value,'');
+  assert.equal(nodes.importConfirm.disabled,false);
+  assert.equal(nodes.buildTree.disabled,false);
+  nodes.undoClear.onclick();
+  assert.equal(nodes.fastaText.value,'>old\nGCG');
+  assert.equal(nodes.importConfirm.disabled,true);
+  assert.equal(nodes.buildTree.disabled,true);
+  assert.doesNotMatch(context.makeReport(),/Birch/);
+  nodes.treeExample.onclick();
+  assert.equal(nodes.buildTree.disabled,false);
+  assert.equal(nodes.importConfirm.disabled,true);
+  assert.match(context.makeReport(),/Birch/);
+});
+
+test('late file reads and read errors cannot replace newer editor contents (G05, G06)',async()=>{
+  const {nodes,context}=classroom();
+  nodes.fullView.onclick();
+  let finish,fail;
+  const first=upload(nodes,'file',{size:8,text:()=>new Promise(resolve=>{finish=resolve;})});
+  const second=upload(nodes,'treeFile',{size:8,text:()=>new Promise((_,reject)=>{fail=reject;})});
+  nodes.fastaText.value='>typed\nCGA';
+  nodes.fastaText.oninput();
+  assert.equal(nodes.buildTree.disabled,true);
+  await upload(nodes,'treeFile',validFile('>First\nAAA\n>Second\nAAT'));
+  finish('>late\nTGA');
+  fail(Error('late read error'));
+  await Promise.all([first,second]);
+  assert.equal(nodes.fastaText.value,'>typed\nCGA');
+  assert.equal(nodes.importConfirm.disabled,false);
+  assert.equal(nodes.treeError.textContent,'');
+  assert.match(context.makeReport(),/Second/);
 });
